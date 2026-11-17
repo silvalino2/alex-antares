@@ -1,0 +1,24 @@
+{
+  "name": "antares-ops",
+  "version": "1.0.0",
+  "description": "Antares Ops - Autonomous Multi-Agent Operations System for Hospitality Automated Communications",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "node --watch src/index.js",
+    "test": "node --test tests/**/*.test.js"
+  },
+  "keywords": [
+    "multi-agent",
+    "hospitality",
+    "automation",
+    "operations"
+  ],
+  "author": "Antares",
+  "license": "UNLICENSED",
+  "dependencies": {
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "mongodb": "^6.12.0"
+  }
+}

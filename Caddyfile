@@ -1,0 +1,26 @@
+# Caddyfile for Antares Ops Webhook Ingestion & HTTPS Termination
+# Automatic Let's Encrypt / ZeroSSL TLS certificate issuance
+
+{$APP_DOMAIN:localhost} {
+    # Reverse proxy all incoming traffic to Antares Ops Express container
+    reverse_proxy antares-ops:3000 {
+        header_up Host {host}
+        header_up X-Real-IP {remote_host}
+        header_up X-Forwarded-For {remote_host}
+        header_up X-Forwarded-Proto {scheme}
+    }
+
+    # Security Headers
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "DENY"
+        Referrer-Policy "strict-origin-when-cross-origin"
+    }
+
+    # Log in JSON format
+    log {
+        output stdout
+        format json
+    }
+}

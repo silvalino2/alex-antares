@@ -1,0 +1,291 @@
+/**
+ * Express Server for Antares Ops
+ * Hosts health checks, operator console endpoints, webhooks, and manual escalation triggers.
+ */
+
+const express = require('express');
+const { config } = require('./config');
+const { logger } = require('./utils/logger');
+const { operatorHttpAuthMiddleware } = require('./security/auth');
+const { escalationEngine } = require('./agents/agent2Escalation/escalationEngine');
+const { operatorConsole } = require('./console/operatorConsole');
+const { getSystemState } = require('./database/stateStore');
+const { getRecentAuditLogs } = require('./database/auditLog');
+const { telegramChannel } = require('./agents/agent2Escalation/channels/telegramChannel');
+const { africasTalkingProvider } = require('./voice/africasTalkingProvider');
+const { VoiceXmlBuilder } = require('./voice/voiceXmlBuilder');
+const { heartbeatMonitor } = require('./monitoring/heartbeat');
+const { dailyDigest } = require('./audit/dailyDigest');
+const { auditChecker } = require('./audit/auditChecker');
+const { databaseBackupEngine } = require('./database/backup');
+
+function createServer() {
+  const app = express();
+
+  // Parse JSON payloads with reasonable size limits
+  app.use(express.json({ limit: '1mb' }));
+  // Voice webhooks from Africa's Talking arrive as application/x-www-form-urlencoded
+  app.use(express.urlencoded({ extended: true }));
+
+  // Inbound request logging (scrubbed)
+  app.use((req, res, next) => {
+    logger.debug('HTTP_REQUEST_INBOUND', { method: req.method, path: req.path, ip: req.ip });
+    next();
+  });
+
+  // ==========================================
+  // HEALTH & STATUS ENDPOINT (COMPREHENSIVE MONITORING)
+  // ==========================================
+  app.get('/health', async (req, res) => {
+    try {
+      const health = await heartbeatMonitor.getComprehensiveHealth();
+      const statusCode = health.status === 'healthy' ? 200 : 200; // Return 200 so monitors don't fail during quiet hours unless server is truly dead
+      res.status(statusCode).json(health);
+    } catch (err) {
+      res.status(500).json({ status: 'error', error: err.message });
+    }
+  });
+
+  // ==========================================
+  // ESCALATION ENDPOINTS (TESTABLE FOR VICTOR)
+  // ==========================================
+
+  // Manual Trigger Endpoint: POST /api/escalations
+  app.post('/api/escalations', operatorHttpAuthMiddleware, async (req, res) => {
+    try {
+      const { title, summary, neededAction, options, urgency, contactId, metadata } = req.body;
+
+      if (!title || !summary || !neededAction) {
+        return res.status(400).json({
+          error: 'BAD_REQUEST',
+          message: 'title, summary, and neededAction are required'
+        });
+      }
+
+      const escalation = await escalationEngine.createEscalation({
+        title,
+        summary,
+        neededAction,
+        options,
+        urgency,
+        contactId,
+        sourceAgent: 'manual_operator_test',
+        metadata
+      });
+
+      res.status(201).json({
+        success: true,
+        message: 'Escalation triggered successfully',
+        escalation
+      });
+    } catch (err) {
+      logger.error('API_CREATE_ESCALATION_FAILED', { error: err.message });
+      res.status(500).json({ error: 'INTERNAL_ERROR', message: err.message });
+    }
+  });
+
+  // List Pending: GET /api/escalations/pending
+  app.get('/api/escalations/pending', operatorHttpAuthMiddleware, async (req, res) => {
+    try {
+      const pending = await escalationEngine.getPendingEscalations();
+      res.json({ success: true, count: pending.length, pending });
+    } catch (err) {
+      res.status(500).json({ error: 'INTERNAL_ERROR', message: err.message });
+    }
+  });
+
+  // Approve: POST /api/escalations/:id/approve
+  app.post('/api/escalations/:id/approve', operatorHttpAuthMiddleware, async (req, res) => {
+    try {
+      const success = await escalationEngine.resolve(req.params.id, 'Approved via HTTP Console');
+      if (success) {
+        res.json({ success: true, message: `Escalation ${req.params.id} approved` });
+      } else {
+        res.status(404).json({ error: 'NOT_FOUND', message: 'Escalation not found' });
+      }
+    } catch (err) {
+      res.status(500).json({ error: 'INTERNAL_ERROR', message: err.message });
+    }
+  });
+
+  // Reject: POST /api/escalations/:id/reject
+  app.post('/api/escalations/:id/reject', operatorHttpAuthMiddleware, async (req, res) => {
+    try {
+      const success = await escalationEngine.resolve(req.params.id, 'Rejected via HTTP Console');
+      if (success) {
+        res.json({ success: true, message: `Escalation ${req.params.id} rejected` });
+      } else {
+        res.status(404).json({ error: 'NOT_FOUND', message: 'Escalation not found' });
+      }
+    } catch (err) {
+      res.status(500).json({ error: 'INTERNAL_ERROR', message: err.message });
+    }
+  });
+
+  // ==========================================
+  // OPERATOR CONSOLE HTTP API
+  // ==========================================
+  app.post('/api/console/command', operatorHttpAuthMiddleware, async (req, res) => {
+    try {
+      const { command } = req.body;
+      if (!command) {
+        return res.status(400).json({ error: 'BAD_REQUEST', message: 'command text required' });
+      }
+
+      const result = await operatorConsole.handleCommand({
+        senderId: 'authenticated_http_operator',
+        commandText: command,
+        channel: 'http'
+      });
+
+      res.json(result);
+    } catch (err) {
+      res.status(500).json({ error: 'INTERNAL_ERROR', message: err.message });
+    }
+  });
+
+  // ==========================================
+  // TELEGRAM WEBHOOK (CONSOLE INBOUND)
+  // ==========================================
+  app.post('/webhooks/telegram', async (req, res) => {
+    try {
+      const update = req.body;
+      const message = update.message;
+
+      if (message && message.text) {
+        const senderId = message.from?.id;
+        const text = message.text;
+
+        const response = await operatorConsole.handleCommand({
+          senderId,
+          commandText: text,
+          channel: 'telegram'
+        });
+
+        // Send reply back to Telegram
+        if (response.reply && senderId) {
+          await telegramChannel.sendMessage({
+            recipient: senderId,
+            text: response.reply
+          });
+        }
+      }
+
+      // Always acknowledge Telegram with 200 OK
+      res.status(200).json({ ok: true });
+    } catch (err) {
+      logger.error('TELEGRAM_WEBHOOK_ERROR', { error: err.message });
+      res.status(200).json({ ok: false, error: err.message });
+    }
+  });
+
+  // ==========================================
+  // AFRICA'S TALKING VOICE WEBHOOKS
+  // ==========================================
+
+  // Answer URL: Hit by Africa's Talking when operator answers the call
+  app.post('/webhooks/voice/answer', (req, res) => {
+    const { sessionId, isActive, callerNumber } = req.body;
+    logger.info('VOICE_ANSWER_WEBHOOK_RECEIVED', { sessionId, isActive, callerNumber });
+
+    if (isActive === '0') {
+      res.set('Content-Type', 'text/xml');
+      return res.send(VoiceXmlBuilder.buildHangup());
+    }
+
+    const dtmfCallbackUrl = `${config.appBaseUrl}/webhooks/voice/dtmf`;
+    const sessionData = africasTalkingProvider.activeSessions.get(sessionId) || {};
+    const spokenText = sessionData.spokenText || 'A high urgency escalation requires your attention.';
+
+    const xml = africasTalkingProvider.buildCallAnswerResponse({
+      spokenText,
+      dtmfCallbackUrl
+    });
+
+    res.set('Content-Type', 'text/xml');
+    res.send(xml);
+  });
+
+  // DTMF URL: Hit by Africa's Talking when operator presses a touch-tone key
+  app.post('/webhooks/voice/dtmf', async (req, res) => {
+    const { sessionId, dtmfDigits, isActive } = req.body;
+    logger.info('VOICE_DTMF_WEBHOOK_RECEIVED', { sessionId, dtmfDigits, isActive });
+
+    try {
+      const result = await africasTalkingProvider.processDtmfInput({
+        sessionId,
+        dtmfDigits,
+        isActive
+      });
+
+      res.set('Content-Type', 'text/xml');
+      res.send(result.xmlResponse);
+    } catch (err) {
+      logger.error('VOICE_DTMF_PROCESSING_FAILED', { error: err.message, sessionId });
+      res.set('Content-Type', 'text/xml');
+      res.send(VoiceXmlBuilder.buildSayOnly('An error occurred. Please check Telegram. Goodbye.'));
+    }
+  });
+
+  // Call Status Events URL: Completed, Busy, Failed, etc.
+  app.post('/webhooks/voice/call-status', async (req, res) => {
+    try {
+      await africasTalkingProvider.handleCallStatusWebhook(req.body);
+      res.status(200).json({ ok: true });
+    } catch (err) {
+      logger.error('VOICE_STATUS_WEBHOOK_ERROR', { error: err.message });
+      res.status(200).json({ ok: false, error: err.message });
+    }
+  });
+
+  // ==========================================
+  // AUDIT LOG INSPECTION (READ-ONLY)
+  // ==========================================
+  app.get('/api/audit-logs', operatorHttpAuthMiddleware, async (req, res) => {
+    try {
+      const limit = parseInt(req.query.limit, 10) || 50;
+      const logs = await getRecentAuditLogs(limit);
+      res.json({ success: true, count: logs.length, logs });
+    } catch (err) {
+      res.status(500).json({ error: 'INTERNAL_ERROR', message: err.message });
+    }
+  });
+
+  // ==========================================
+  // OPERATIONAL SENTINEL, DIGEST & BACKUP ENDPOINTS
+  // ==========================================
+  app.post('/api/digest/trigger', operatorHttpAuthMiddleware, async (req, res) => {
+    try {
+      const result = await dailyDigest.dispatchDailyDigest();
+      res.json({ success: true, result });
+    } catch (err) {
+      res.status(500).json({ error: 'INTERNAL_ERROR', message: err.message });
+    }
+  });
+
+  app.post('/api/audit-check/run', operatorHttpAuthMiddleware, async (req, res) => {
+    try {
+      const lookbackMinutes = parseInt(req.body?.lookbackMinutes, 10) || 1440;
+      const report = await auditChecker.runAuditCheck({ lookbackMinutes, raiseEscalations: true });
+      res.json({ success: true, report });
+    } catch (err) {
+      res.status(500).json({ error: 'INTERNAL_ERROR', message: err.message });
+    }
+  });
+
+  app.post('/api/backup/run', operatorHttpAuthMiddleware, async (req, res) => {
+    try {
+      const label = req.body?.label || 'operator_api';
+      const result = await databaseBackupEngine.createBackup(label);
+      res.json(result);
+    } catch (err) {
+      res.status(500).json({ error: 'INTERNAL_ERROR', message: err.message });
+    }
+  });
+
+  return app;
+}
+
+module.exports = {
+  createServer
+};
