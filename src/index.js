@@ -1,5 +1,5 @@
 /**
- * Antares Ops — Main Application Entry Point
+ * Alex Antares — Main Application Entry Point
  * Persistent multi-agent system running online operations for Antares.
  */
 
@@ -29,12 +29,29 @@ async function bootstrap() {
     // 3. Start Persistent Mongo-Backed Job Queue
     jobQueue.start();
 
-    // 4. Seed Standing Background Jobs (Daily Digest & Daily Backup)
+    // 4. Seed Standing Background Jobs (Daily Digest, Daily Backup, Proactive Ideation, Eventful Day Designer)
     const { dailyDigest } = require('./audit/dailyDigest');
+    const { contentBatchPlanner } = require('./agents/agent1Social/contentBatchPlanner');
+    const { designStudio } = require('./agents/agent1Social/designStudio');
+
+    jobQueue.registerHandler('PROACTIVE_CONTENT_IDEATION', async () => {
+      await contentBatchPlanner.brainstormContentIdeas({ count: 3, targetPlatform: 'facebook' });
+      const nextIdeation = new Date(Date.now() + 48 * 3600 * 1000);
+      await jobQueue.enqueue('PROACTIVE_CONTENT_IDEATION', {}, { runAt: nextIdeation });
+    });
+
+    jobQueue.registerHandler('CHECK_EVENTFUL_DAYS', async () => {
+      await designStudio.runEventfulDayCheck({ date: new Date(), platform: 'facebook' });
+      const nextCheck = new Date(Date.now() + 24 * 3600 * 1000);
+      await jobQueue.enqueue('CHECK_EVENTFUL_DAYS', {}, { runAt: nextCheck });
+    });
+
     const nextDigest = dailyDigest.calculateNext8AmLagos();
     await jobQueue.enqueue('DAILY_DIGEST_TRIGGER', {}, { runAt: nextDigest });
     const nextBackup = new Date(Date.now() + 24 * 3600 * 1000);
     await jobQueue.enqueue('DAILY_DATABASE_BACKUP', {}, { runAt: nextBackup });
+    await jobQueue.enqueue('PROACTIVE_CONTENT_IDEATION', {}, { runAt: new Date(Date.now() + 6 * 3600 * 1000) });
+    await jobQueue.enqueue('CHECK_EVENTFUL_DAYS', {}, { runAt: new Date(Date.now() + 60 * 1000) });
 
     // 5. Start HTTP Server
     const app = createServer();

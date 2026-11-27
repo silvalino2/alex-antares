@@ -184,7 +184,7 @@ describe('Step 7: Audit Checker, Daily Digest, Heartbeat & Disaster Recovery', (
 
       // 4. Format Message
       const formatted = dailyDigest.formatDigestMessage(report);
-      assert.match(formatted, /Antares Ops — Daily Operational Digest/);
+      assert.match(formatted, /Alex Antares — Daily Operational Digest/);
       assert.match(formatted, /Posts Published \(24h\): \*1\*/);
       assert.match(formatted, /Total Pipeline Leads: \*2\*/);
       assert.match(formatted, /Phase 0/);

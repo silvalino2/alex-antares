@@ -1,5 +1,5 @@
 /**
- * Constants for Antares Ops
+ * Constants for Alex Antares
  * Ground Rule: Never invent APIs, permissions, or rules.
  */
 

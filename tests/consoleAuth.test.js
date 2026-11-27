@@ -68,7 +68,7 @@ describe('Operator Console Authentication & Command Parsing', () => {
       channel: 'telegram'
     });
     assert.equal(statusRes.success, true);
-    assert.match(statusRes.reply, /Antares Ops — System Status/);
+    assert.match(statusRes.reply, /Alex Antares — System Status/);
 
     // 2. /pause all command
     const pauseRes = await operatorConsole.handleCommand({

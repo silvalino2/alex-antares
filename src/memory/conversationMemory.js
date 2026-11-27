@@ -91,7 +91,7 @@ class ConversationMemory {
     }
 
     const formattedTurns = recentMessages
-      .map(m => `${m.role === 'contact' ? 'Contact' : m.role === 'assistant' ? 'Antares Automated Assistant' : 'Operator (Victor)'}: ${m.text}`)
+      .map(m => `${m.role === 'contact' ? 'Contact' : m.role === 'assistant' ? 'Alex (Antares Assistant)' : 'Operator (Victor)'}: ${m.text}`)
       .join('\n');
 
     const formattedContext = `${summaryText}Recent Conversation:\n${formattedTurns}`;

@@ -42,7 +42,7 @@ describe('Agent 2: Escalation Engine & Voice Safeguards', () => {
     const result = await voiceEscalationManager.triggerVoiceEscalation({
       escalationId: 'esc_test_1',
       urgency: 'high',
-      spokenSummary: 'Antares Ops Alert. Test emergency.'
+      spokenSummary: 'Alex Antares Alert. Test emergency.'
     });
 
     assert.equal(result.dispatched, true);

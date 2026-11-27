@@ -19,6 +19,16 @@ function isAuthorizedOperatorTelegramId(senderId) {
 }
 
 /**
+ * Validates whether a WhatsApp sender phone number belongs to Victor
+ */
+function isAuthorizedOperatorWhatsAppNumber(senderPhone) {
+  if (!senderPhone) return false;
+  const normSender = String(senderPhone).replace(/[^0-9]/g, '');
+  const normOp = String(config.whatsapp.operatorNumber || config.operator.phone || '').replace(/[^0-9]/g, '');
+  return Boolean(normSender && normOp && normSender === normOp);
+}
+
+/**
  * Express middleware for authenticating HTTP operator console requests
  */
 function operatorHttpAuthMiddleware(req, res, next) {
@@ -78,6 +88,7 @@ function verifyHmacSignature(rawPayload, signature, secret) {
 
 module.exports = {
   isAuthorizedOperatorTelegramId,
+  isAuthorizedOperatorWhatsAppNumber,
   operatorHttpAuthMiddleware,
   verifyHmacSignature
 };

@@ -1,6 +1,6 @@
 /**
  * Agent 2: Personal Assistant & Escalation Engine
- * Victor's single point of contact for Antares Ops.
+ * Victor's single point of contact for Alex Antares.
  * Handles urgency routing, multi-channel messaging, numbered options, and status tracking.
  */
 
@@ -8,7 +8,9 @@ const { getDatabase } = require('../../database/connection');
 const { recordAuditEvent } = require('../../database/auditLog');
 const { jobQueue } = require('../../database/jobQueue');
 const { telegramChannel } = require('./channels/telegramChannel');
+const { whatsappChannel } = require('./channels/whatsappChannel');
 const { voiceEscalationManager } = require('./voiceDormant');
+const { config } = require('../../config');
 const { URGENCY_LEVELS, ESCALATION_STATUS } = require('../../config/constants');
 const { logger } = require('../../utils/logger');
 
@@ -99,7 +101,7 @@ class EscalationEngine {
       metadata: { urgency, sourceAgent: params.sourceAgent }
     });
 
-    // 2. Dispatch Immediate Free-Channel Message (Telegram)
+    // 2. Dispatch Immediate Free-Channel Messages (Telegram & WhatsApp)
     const formattedMessage = this.formatEscalationMessage({
       id: escalationId,
       title: params.title,
@@ -110,7 +112,15 @@ class EscalationEngine {
     });
 
     if (urgency !== URGENCY_LEVELS.LOW) {
-      await telegramChannel.sendMessage({ text: formattedMessage });
+      const channels = config.escalationChannels || ['telegram', 'whatsapp'];
+      const dispatches = [];
+      if (channels.includes('telegram')) {
+        dispatches.push(telegramChannel.sendMessage({ text: formattedMessage }));
+      }
+      if (channels.includes('whatsapp')) {
+        dispatches.push(whatsappChannel.sendMessage({ text: formattedMessage }));
+      }
+      await Promise.allSettled(dispatches);
     } else {
       logger.info('LOW_URGENCY_ESCALATION_QUEUED_FOR_DIGEST', { escalationId });
     }
@@ -161,7 +171,7 @@ class EscalationEngine {
       attempt
     });
 
-    const spokenText = `Antares Ops Alert. ${escalation.title}. Action needed: ${escalation.neededAction}. Please check Telegram console.`;
+    const spokenText = `Alex Antares Alert. ${escalation.title}. Action needed: ${escalation.neededAction}. Please check Telegram console.`;
 
     const voiceResult = await voiceEscalationManager.triggerVoiceEscalation({
       escalationId,

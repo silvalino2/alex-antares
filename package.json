@@ -1,7 +1,7 @@
 {
-  "name": "antares-ops",
+  "name": "alex-antares",
   "version": "1.0.0",
-  "description": "Antares Ops - Autonomous Multi-Agent Operations System for Hospitality Automated Communications",
+  "description": "Alex Antares - Autonomous Multi-Agent Operations System for Hospitality Automated Communications",
   "main": "src/index.js",
   "scripts": {
     "start": "node src/index.js",

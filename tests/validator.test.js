@@ -57,7 +57,7 @@ describe('Banned-Word "AI" Validator & Impersonation Filter', () => {
   });
 
   test('Permits honest disclosure of automation', () => {
-    const input = 'I am Antares\' automated assistant. Would you like me to hand you over to Victor?';
+    const input = 'I\'m Alex, Antares\' automated assistant. Would you like me to hand you over to Victor?';
     const result = validateOutboundText(input, { isOperatorMessage: false });
 
     assert.equal(result.valid, true);

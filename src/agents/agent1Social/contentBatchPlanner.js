@@ -6,11 +6,16 @@
 
 const { contentLibrary } = require('../../memory/contentLibrary');
 const { contentScheduler } = require('./contentScheduler');
+const { validateOutboundText } = require('../../security/validator');
 const { logger } = require('../../utils/logger');
 
-// Lazy load escalationEngine to prevent circular dependency
+// Lazy load escalationEngine & llm to prevent circular dependency
 function getEscalationEngine() {
   return require('../agent2Escalation/escalationEngine').escalationEngine;
+}
+
+function getExecuteLlmTask() {
+  return require('../../llm').executeLlmTask;
 }
 
 const HOSPITALITY_CONTENT_TOPICS = [
@@ -99,6 +104,107 @@ class ContentBatchPlanner {
 
     return {
       batchId,
+      createdDrafts,
+      escalationId: escalationDoc?._id || null
+    };
+  }
+
+  /**
+   * Proactively brainstorms fresh hospitality content ideas (using Gemini LLM when live,
+   * or curated hospitality angles when offline), saves them as drafts, and sends them
+   * to Victor on Telegram & WhatsApp for review.
+   */
+  async brainstormContentIdeas(options = {}) {
+    const {
+      count = 3,
+      targetPlatform = 'facebook',
+      targetTimezone = 'America/New_York'
+    } = options;
+
+    let ideas = [];
+
+    try {
+      const executeLlmTask = getExecuteLlmTask();
+      const prompt = (
+        `Generate ${count} practical social media content ideas for Antares, an agency building ` +
+        `24/7 automated WhatsApp, SMS, and voice guest communication systems for boutique hotels and resorts. ` +
+        `Return ONLY a JSON array of objects with keys: "topic", "hook", "bodyText", "callToAction". ` +
+        `Never use the word "AI". Never invent fake client results.`
+      );
+      const llmRes = await executeLlmTask({ prompt, maxTokens: 700 });
+      if (llmRes?.text && !llmRes.text.startsWith('[SIMULATED RESPONSE')) {
+        const jsonMatch = llmRes.text.match(/\[[\s\S]*\]/);
+        if (jsonMatch) {
+          const parsed = JSON.parse(jsonMatch[0]);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            ideas = parsed.slice(0, count);
+          }
+        }
+      }
+    } catch (err) {
+      logger.warn('PROACTIVE_IDEATION_LLM_FALLBACK', { error: err.message });
+    }
+
+    if (ideas.length === 0) {
+      const fallbackPool = [
+        ...HOSPITALITY_CONTENT_TOPICS,
+        {
+          topic: 'Multilingual International Guest Inquiries',
+          hook: 'A guest in Tokyo or Berlin messages your boutique hotel at 11 PM your time. Who answers?',
+          bodyText: 'International travelers rarely wait until morning. Our automated system handles multi-timezone guest questions in under 60 seconds and routes urgent booking requests straight to your team.',
+          callToAction: 'DM Victor to test our interactive hospitality demo.'
+        },
+        {
+          topic: 'Airport Transfer & Concierge Upsells',
+          hook: 'How many pre-arrival concierge upsells slip away before check-in?',
+          bodyText: 'Automated pre-arrival WhatsApp messages confirm check-in times and offer airport transfers or late checkouts automatically—without adding calls to your front desk.',
+          callToAction: 'Reply "DEMO" to see the automated guest flow.'
+        }
+      ];
+      ideas = fallbackPool.slice(0, count);
+    }
+
+    const createdDrafts = [];
+    for (let i = 0; i < ideas.length; i++) {
+      const item = ideas[i];
+      const safeBody = validateOutboundText(
+        `${item.hook}\n\n${item.bodyText}\n\n${item.callToAction || 'DM Victor for details.'}`,
+        { isOperatorMessage: false }
+      ).sanitizedText;
+
+      const schedule = contentScheduler.calculateOptimalPostTime(targetTimezone, i % 2 === 0 ? 'morning' : 'afternoon');
+      const draft = await contentLibrary.addDraft({
+        platform: targetPlatform,
+        topic: item.topic || 'Hospitality Automation Idea',
+        hook: item.hook || '',
+        bodyText: safeBody,
+        callToAction: item.callToAction || 'DM Victor for details.',
+        scheduledFor: schedule.targetUtcDate.toISOString()
+      });
+      createdDrafts.push(draft);
+    }
+
+    const ideaSummary = createdDrafts
+      .map((d, idx) => `${idx + 1}. *${d.topic}*\n   Hook: "${d.hook}"`)
+      .join('\n');
+
+    const escalationEngine = getEscalationEngine();
+    let escalationDoc = null;
+    if (escalationEngine) {
+      escalationDoc = await escalationEngine.createEscalation({
+        title: `Fresh Content Ideas (${createdDrafts.length} Drafts Ready)`,
+        summary: `Alex brainstormed ${createdDrafts.length} new content ideas for ${targetPlatform.toUpperCase()}:\n\n${ideaSummary}`,
+        neededAction: 'Approve to queue for publishing, or reply with edits.',
+        options: ['Approve all ideas', 'Review in /pending', 'Brainstorm new angles'],
+        urgency: 'medium',
+        sourceAgent: 'agent_1_social',
+        metadata: { draftIds: createdDrafts.map(d => d.contentId) }
+      });
+    }
+
+    logger.info('PROACTIVE_CONTENT_IDEAS_SENT', { count: createdDrafts.length, escalationId: escalationDoc?._id });
+
+    return {
       createdDrafts,
       escalationId: escalationDoc?._id || null
     };

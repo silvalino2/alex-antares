@@ -124,7 +124,7 @@ class DailyDigest {
    * Formats the digest report into a clean, readable Markdown message for Victor
    */
   formatDigestMessage(report) {
-    let msg = `☀️ *Antares Ops — Daily Operational Digest*\n`;
+    let msg = `☀️ *Alex Antares — Daily Operational Digest*\n`;
     msg += `_Generated at 08:00 Africa/Lagos (${new Date(report.generatedAt).toISOString().substring(0, 10)})_\n\n`;
 
     // 1. Social & Publishing

@@ -1,5 +1,5 @@
 /**
- * Structured Logger for Antares Ops
+ * Structured Logger for Alex Antares
  * Ground Rule: Never hardcode secrets. Never log secrets, card data, or payment credentials.
  */
 
@@ -103,7 +103,7 @@ class Logger {
   }
 }
 
-const defaultLogger = new Logger({ service: 'antares-ops' });
+const defaultLogger = new Logger({ service: 'alex-antares' });
 
 module.exports = {
   Logger,

@@ -50,7 +50,7 @@ const SEED_APPROVED_FACTS = [
     factId: 'kb_faq_human_or_bot',
     category: 'faqs',
     topic: 'Are you a human or a bot?',
-    content: 'I am Antares\' automated assistant. I handle initial inquiries and schedule operational reviews. If you would prefer to speak directly with Victor, I can hand you over immediately.',
+    content: 'I\'m Alex, Antares\' automated assistant. I handle initial inquiries and schedule operational reviews. If you would prefer to speak directly with Victor, I can hand you over immediately.',
     tags: ['disclosure', 'transparency', 'handoff']
   }
 ];

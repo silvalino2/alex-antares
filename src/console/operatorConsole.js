@@ -4,7 +4,7 @@
  * Ground Rule: Authenticate operator by allowlist; reject all other input with security audit log.
  */
 
-const { isAuthorizedOperatorTelegramId } = require('../security/auth');
+const { isAuthorizedOperatorTelegramId, isAuthorizedOperatorWhatsAppNumber } = require('../security/auth');
 const {
   isSystemPaused,
   isPaymentsPaused,
@@ -45,6 +45,21 @@ class OperatorConsole {
       return {
         success: false,
         reply: '⛔ Access Denied. Your ID is not on the authorized operator allowlist.'
+      };
+    }
+
+    if (channel === 'whatsapp' && !isAuthorizedOperatorWhatsAppNumber(senderId)) {
+      logger.warn('OPERATOR_CONSOLE_UNAUTHORIZED_WHATSAPP_ATTEMPT', { senderId, commandText });
+      await recordAuditEvent({
+        agent: 'operator_console',
+        action: 'UNAUTHORIZED_COMMAND_REJECTED',
+        platform: 'whatsapp_console',
+        input: { senderId, commandText: commandText.substring(0, 100) },
+        metadata: { reason: 'WHATSAPP_NUMBER_NOT_AUTHORIZED' }
+      });
+      return {
+        success: false,
+        reply: '⛔ Access Denied. Your WhatsApp number is not authorized.'
       };
     }
 
@@ -105,6 +120,16 @@ class OperatorConsole {
         case 'backup':
           return await this.cmdBackup();
 
+        case 'ideas':
+        case 'brainstorm':
+          return await this.cmdIdeas(parts.slice(1).join(' '));
+
+        case 'design':
+          return await this.cmdDesign(parts.slice(1).join(' '));
+
+        case 'post':
+          return await this.cmdPost(normalized);
+
         case 'help':
           return this.cmdHelp();
 
@@ -127,7 +152,7 @@ class OperatorConsole {
     const state = getSystemState();
     const llmStatus = getLlmStatus();
 
-    let reply = `*Antares Ops — System Status*\n\n`;
+    let reply = `*Alex Antares — System Status*\n\n`;
     reply += `• Current Phase: *Phase ${state.spendUnlocks.phase}*\n`;
     reply += `• Global Status: *${state.systemPaused ? '🔴 PAUSED' : '🟢 ACTIVE'}*\n`;
     reply += `• Paused Platforms: ${state.pausedPlatforms.length > 0 ? state.pausedPlatforms.join(', ') : 'None'}\n`;
@@ -405,6 +430,76 @@ class OperatorConsole {
     };
   }
 
+  async cmdIdeas(argStr) {
+    const platform = (argStr || 'facebook').trim().toLowerCase() || 'facebook';
+    const { contentBatchPlanner } = require('../agents/agent1Social/contentBatchPlanner');
+    const res = await contentBatchPlanner.brainstormContentIdeas({
+      count: 3,
+      targetPlatform: platform
+    });
+    return {
+      success: true,
+      reply: `💡 *Brainstormed ${res.createdDrafts.length} Fresh Content Ideas* for *${platform.toUpperCase()}*!\nEscalation Ref: \`${res.escalationId}\`\nCheck \`/pending\` or approve directly.`
+    };
+  }
+
+  async cmdDesign(argStr) {
+    const topic = (argStr || '').trim() || '24/7 Hospitality Guest Communication';
+    const { designStudio } = require('../agents/agent1Social/designStudio');
+    const res = await designStudio.createDesignAndHandOff({
+      eventName: topic,
+      headline: topic,
+      subheadline: 'Automated WhatsApp, SMS & Voice Guest Care by Antares',
+      platform: 'facebook',
+      notifyOperator: false
+    });
+    return {
+      success: true,
+      reply: `🎨 *Design Created & Handed to Social Media Manager*\n• Design ID: \`${res.designId}\`\n• File: \`${res.filePath}\`\n• Draft ID: \`${res.draft.contentId}\` (awaiting approval to publish)`
+    };
+  }
+
+  async cmdPost(rawCommand) {
+    // Format: post <platform>: <text>  OR  post <text> (defaults to facebook)
+    const body = rawCommand.replace(/^post\s*/i, '').trim();
+    if (!body) {
+      return { success: false, reply: 'Usage: `/post facebook: Your post text here` or `/post Your post text`' };
+    }
+
+    let platform = 'facebook';
+    let text = body;
+    const match = body.match(/^(facebook|instagram|youtube|tiktok)\s*:\s*([\s\S]+)/i);
+    if (match) {
+      platform = match[1].toLowerCase();
+      text = match[2].trim();
+    }
+
+    const { contentLibrary } = require('../memory/contentLibrary');
+    const { publishingEngine } = require('../agents/agent1Social/publishingEngine');
+
+    const draft = await contentLibrary.addDraft({
+      platform,
+      topic: 'Operator Direct Post',
+      hook: text.substring(0, 60),
+      bodyText: text
+    });
+
+    await contentLibrary.approveDraft(draft.contentId, 'Victor (Direct /post command)');
+    const publishResult = await publishingEngine.publishNextApprovedPost(platform);
+
+    if (publishResult.published) {
+      return {
+        success: true,
+        reply: `📢 *Published to ${platform.toUpperCase()}!*\n• Post ID: \`${publishResult.post?.postId}\`\n• URL: ${publishResult.post?.postUrl || 'N/A'}\n• Simulated: ${publishResult.post?.simulated ? 'Yes (add platform token in .env for live posting)' : 'No (LIVE)'}`
+      };
+    }
+
+    return {
+      success: false,
+      reply: `⚠️ Saved & approved draft \`${draft.contentId}\`, but publishing returned: ${publishResult.reason}`
+    };
+  }
+
   cmdHelp() {
     let reply = `*Available Operator Console Commands:*\n\n`;
     reply += `• \`/status\` — System health, LLM usage, phase & circuit breaker\n`;
@@ -423,6 +518,9 @@ class OperatorConsole {
     reply += `• \`/unlock <component>\` — Unlock: voice, paid_llm, payments, phase 1\n`;
     reply += `• \`/caps\` — View current safety limits, spend totals, and rate caps\n`;
     reply += `• \`/digest\` — Generate on-demand daily operational digest\n`;
+    reply += `• \`/ideas [platform]\` — Brainstorm & send fresh content ideas\n`;
+    reply += `• \`/design <topic>\` — Generate a branded graphic & hand to Social Manager\n`;
+    reply += `• \`/post <platform>: <text>\` — Publish your own content immediately\n`;
     reply += `• \`/audit [hours]\` — Run compliance and security sentinel scan\n`;
     reply += `• \`/backup\` — Execute on-demand database snapshot\n`;
     return { success: true, reply };

@@ -10,6 +10,7 @@ package-lock.json.backup
 # Backups & Temp Test Archives
 backups/
 backups_test_run/
+generated_designs/
 
 # Logs
 logs/

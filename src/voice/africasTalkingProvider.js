@@ -131,7 +131,7 @@ class AfricasTalkingVoiceProvider extends VoiceProvider {
    */
   buildCallAnswerResponse({ spokenText, dtmfCallbackUrl }) {
     const prompt = (
-      `Hello Victor. This is Antares Ops automated notification. ${spokenText} ` +
+      `Hello Victor. This is Alex Antares automated notification. ${spokenText} ` +
       `Press 1 to acknowledge and approve. Press 2 to reject. Press 3 for operator WhatsApp transfer.`
     );
 
@@ -164,7 +164,7 @@ class AfricasTalkingVoiceProvider extends VoiceProvider {
         await engine.resolve(escalationId, 'Approved by Victor via DTMF Keypad (Digit 1)');
       }
       responseXml = VoiceXmlBuilder.buildSayOnly(
-        'Thank you Victor. Your approval has been confirmed and recorded. Antares Ops is executing now. Goodbye.'
+        'Thank you Victor. Your approval has been confirmed and recorded. Alex Antares is executing now. Goodbye.'
       );
     } else if (digit === '2') {
       // Option 2: Reject

@@ -1,9 +1,9 @@
-# Caddyfile for Antares Ops Webhook Ingestion & HTTPS Termination
+# Caddyfile for Alex Antares Webhook Ingestion & HTTPS Termination
 # Automatic Let's Encrypt / ZeroSSL TLS certificate issuance
 
 {$APP_DOMAIN:localhost} {
-    # Reverse proxy all incoming traffic to Antares Ops Express container
-    reverse_proxy antares-ops:3000 {
+    # Reverse proxy all incoming traffic to Alex Antares Express container
+    reverse_proxy alex-antares:3000 {
         header_up Host {host}
         header_up X-Real-IP {remote_host}
         header_up X-Forwarded-For {remote_host}

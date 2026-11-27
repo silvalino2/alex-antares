@@ -1,9 +1,9 @@
 services:
-  antares-ops:
+  alex-antares:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: antares-ops-core
+    container_name: alex-antares-core
     restart: unless-stopped
     env_file:
       - .env
@@ -21,7 +21,7 @@ services:
 
   caddy:
     image: caddy:2-alpine
-    container_name: antares-ops-caddy
+    container_name: alex-antares-caddy
     restart: unless-stopped
     ports:
       - "80:80"
@@ -33,7 +33,7 @@ services:
       - caddy_data:/data
       - caddy_config:/config
     depends_on:
-      antares-ops:
+      alex-antares:
         condition: service_healthy
     networks:
       - antares-net

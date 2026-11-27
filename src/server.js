@@ -1,5 +1,5 @@
 /**
- * Express Server for Antares Ops
+ * Express Server for Alex Antares
  * Hosts health checks, operator console endpoints, webhooks, and manual escalation triggers.
  */
 
@@ -12,6 +12,7 @@ const { operatorConsole } = require('./console/operatorConsole');
 const { getSystemState } = require('./database/stateStore');
 const { getRecentAuditLogs } = require('./database/auditLog');
 const { telegramChannel } = require('./agents/agent2Escalation/channels/telegramChannel');
+const { whatsappChannel } = require('./agents/agent2Escalation/channels/whatsappChannel');
 const { africasTalkingProvider } = require('./voice/africasTalkingProvider');
 const { VoiceXmlBuilder } = require('./voice/voiceXmlBuilder');
 const { heartbeatMonitor } = require('./monitoring/heartbeat');
@@ -175,6 +176,52 @@ function createServer() {
       res.status(200).json({ ok: true });
     } catch (err) {
       logger.error('TELEGRAM_WEBHOOK_ERROR', { error: err.message });
+      res.status(200).json({ ok: false, error: err.message });
+    }
+  });
+
+  // ==========================================
+  // WHATSAPP CLOUD API WEBHOOK (CONSOLE INBOUND)
+  // ==========================================
+  app.get('/webhooks/whatsapp', (req, res) => {
+    const mode = req.query['hub.mode'];
+    const token = req.query['hub.verify_token'];
+    const challenge = req.query['hub.challenge'];
+
+    if (mode === 'subscribe' && token === config.whatsapp.verifyToken) {
+      logger.info('WHATSAPP_WEBHOOK_VERIFIED');
+      return res.status(200).send(challenge);
+    }
+    return res.sendStatus(403);
+  });
+
+  app.post('/webhooks/whatsapp', async (req, res) => {
+    try {
+      const entry = req.body?.entry?.[0];
+      const change = entry?.changes?.[0]?.value;
+      const msg = change?.messages?.[0];
+
+      if (msg && msg.type === 'text' && msg.text?.body) {
+        const senderPhone = msg.from;
+        const text = msg.text.body;
+
+        const response = await operatorConsole.handleCommand({
+          senderId: senderPhone,
+          commandText: text,
+          channel: 'whatsapp'
+        });
+
+        if (response.reply && senderPhone) {
+          await whatsappChannel.sendMessage({
+            recipient: senderPhone,
+            text: response.reply
+          });
+        }
+      }
+
+      res.status(200).json({ ok: true });
+    } catch (err) {
+      logger.error('WHATSAPP_WEBHOOK_ERROR', { error: err.message });
       res.status(200).json({ ok: false, error: err.message });
     }
   });

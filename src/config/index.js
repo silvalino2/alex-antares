@@ -1,5 +1,5 @@
 /**
- * Configuration Module for Antares Ops
+ * Configuration Module for Alex Antares
  * Ground Rule: All secrets live in environment variables. Never hardcode.
  * Non-negotiable: Spend unlocks default to false until explicit operator action.
  */
@@ -51,6 +51,21 @@ const config = {
     botToken: process.env.TELEGRAM_BOT_TOKEN || '',
     webhookSecret: process.env.TELEGRAM_WEBHOOK_SECRET || ''
   },
+
+  // WHATSAPP (META CLOUD API - OPERATOR ESCALATION & CONSOLE)
+  whatsapp: {
+    phoneNumberId: process.env.WHATSAPP_PHONE_NUMBER_ID || '',
+    accessToken: process.env.WHATSAPP_ACCESS_TOKEN || '',
+    operatorNumber: process.env.OPERATOR_WHATSAPP_NUMBER || process.env.OPERATOR_PHONE || '',
+    verifyToken: process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN || 'alex_antares_wa_verify',
+    apiVersion: process.env.WHATSAPP_API_VERSION || 'v21.0'
+  },
+
+  // ESCALATION CHANNELS (comma-separated: telegram, whatsapp)
+  escalationChannels: (process.env.ESCALATION_CHANNELS || 'telegram,whatsapp')
+    .split(',')
+    .map(c => c.trim().toLowerCase())
+    .filter(Boolean),
 
   // LLM LAYER (PHASE 0: GOOGLE AI STUDIO / GEMINI FREE TIER)
   llm: {

@@ -1,13 +1,13 @@
-# Antares Ops — Disaster Recovery & Backup Guide
+# Alex Antares — Disaster Recovery & Backup Guide
 
-This document defines the automated daily backup process and step-by-step disaster recovery procedure for Antares Ops.
+This document defines the automated daily backup process and step-by-step disaster recovery procedure for Alex Antares.
 
 ---
 
 ## 1. Verified Infrastructure Realities (MongoDB Atlas Free Tier M0)
 
 - **Continuous Cloud Backups**: `VERIFY: Not available on MongoDB Atlas M0`. Automated downloadable point-in-time snapshots are exclusively a paid feature of Atlas M10+ tiers.
-- **Application-Level Snapshotting**: Antares Ops implements an automated, pure-Node backup engine located at `src/database/backup.js`.
+- **Application-Level Snapshotting**: Alex Antares implements an automated, pure-Node backup engine located at `src/database/backup.js`.
 - **Durability**: Backups export all 10 core system collections into structured JSON documents paired with a cryptographic manifest.
 - **Retention**: Retains the last 7 daily backup directories automatically, pruning older snapshots.
 

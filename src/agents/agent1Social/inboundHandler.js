@@ -227,7 +227,7 @@ class InboundHandler {
     if (category === MESSAGE_CATEGORIES.QUESTION) {
       const lower = userText.toLowerCase();
       if (lower.includes('human') || lower.includes('bot') || lower.includes('person')) {
-        return 'I am Antares\' automated assistant. I handle initial inquiries and schedule operational reviews. If you would prefer to speak directly with Victor, I can hand you over to Victor immediately.';
+        return 'I\'m Alex, Antares\' automated assistant. I handle initial inquiries and schedule operational reviews. If you would prefer to speak directly with Victor, I can hand you over to Victor immediately.';
       }
       return (
         'Antares builds automated systems that handle phone calls, WhatsApp messages, and SMS for boutique hotels and resorts in under 60 seconds. ' +
@@ -236,7 +236,7 @@ class InboundHandler {
     }
 
     // Fallback safe acknowledgment
-    return 'Thank you for reaching out to Antares. We have recorded your note and our team will follow up shortly.';
+    return 'Thank you for reaching out to Antares. We have recorded your note and Alex will follow up shortly.';
   }
 }
 
