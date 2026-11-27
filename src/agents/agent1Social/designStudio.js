@@ -88,37 +88,50 @@ const EVENTFUL_DAYS_CALENDAR = [
 ];
 
 const THEMES = {
+  antares_brand: {
+    bgTop: '#060A12',
+    bgBottom: '#0D1626',
+    accent: '#00C2FF',
+    secondary: '#0A2540',
+    textMain: '#F1F7FF',
+    textMuted: '#7DD3FC',
+    gridColor: '#0E2238'
+  },
   luxury_gold: {
-    bgTop: '#0B132B',
-    bgBottom: '#1C2541',
-    accent: '#D4AF37',
-    secondary: '#3A506B',
-    textMain: '#F8F9FA',
-    textMuted: '#CBD5E1'
+    bgTop: '#060A12',
+    bgBottom: '#101B2E',
+    accent: '#00C2FF',
+    secondary: '#0A2540',
+    textMain: '#F1F7FF',
+    textMuted: '#94A3B8',
+    gridColor: '#0E2238'
   },
   emerald_editorial: {
-    bgTop: '#062C24',
-    bgBottom: '#0F4C3A',
-    accent: '#34D399',
-    secondary: '#1B6B52',
+    bgTop: '#060E12',
+    bgBottom: '#0B242B',
+    accent: '#00E5C3',
+    secondary: '#0E3B43',
     textMain: '#F8FAFC',
-    textMuted: '#A7F3D0'
+    textMuted: '#7DD3FC',
+    gridColor: '#0D2933'
   },
   royal_crimson: {
-    bgTop: '#2B0914',
-    bgBottom: '#4A0E20',
-    accent: '#F59E0B',
-    secondary: '#7F1D1D',
-    textMain: '#FFFBEB',
-    textMuted: '#FDE68A'
+    bgTop: '#0B0814',
+    bgBottom: '#1B112B',
+    accent: '#00C2FF',
+    secondary: '#2B1942',
+    textMain: '#F8FAFC',
+    textMuted: '#A5B4FC',
+    gridColor: '#191430'
   },
   midnight_modern: {
-    bgTop: '#090D16',
-    bgBottom: '#1E293B',
+    bgTop: '#060A12',
+    bgBottom: '#121E33',
     accent: '#38BDF8',
-    secondary: '#334155',
+    secondary: '#1E293B',
     textMain: '#F8FAFC',
-    textMuted: '#94A3B8'
+    textMuted: '#94A3B8',
+    gridColor: '#0F223A'
   }
 };
 
@@ -175,13 +188,13 @@ class DesignStudio {
   /**
    * Builds a high-craft 1080x1080 SVG graphic for social media
    */
-  renderSvgPoster({ badge, headline, subheadline, themeName = 'luxury_gold', footerLabel = 'ANTARES • HOSPITALITY SYSTEMS' }) {
-    const theme = THEMES[themeName] || THEMES.luxury_gold;
+  renderSvgPoster({ badge, headline, subheadline, themeName = 'antares_brand', footerLabel = 'ANTARES' }) {
+    const theme = THEMES[themeName] || THEMES.antares_brand;
     const headlineLines = wrapTextLines(headline, 22, 3);
     const subLines = wrapTextLines(subheadline, 40, 3);
 
     const headlineSvg = headlineLines
-      .map((line, i) => `<text x="96" y="${380 + i * 82}" font-family="Georgia, 'Times New Roman', serif" font-size="66" font-weight="700" fill="${theme.textMain}">${escapeXml(line)}</text>`)
+      .map((line, i) => `<text x="96" y="${380 + i * 82}" font-family="Arial, Helvetica, sans-serif" font-size="64" font-weight="700" fill="${theme.textMain}">${escapeXml(line)}</text>`)
       .join('\n  ');
 
     const subStartY = 380 + headlineLines.length * 82 + 36;
@@ -195,25 +208,36 @@ class DesignStudio {
       <stop offset="0%" stop-color="${theme.bgTop}"/>
       <stop offset="100%" stop-color="${theme.bgBottom}"/>
     </linearGradient>
-    <linearGradient id="goldLine" x1="0%" y1="0%" x2="100%" y2="0%">
+    <linearGradient id="cyanLine" x1="0%" y1="0%" x2="100%" y2="0%">
       <stop offset="0%" stop-color="${theme.accent}"/>
       <stop offset="100%" stop-color="${theme.accent}" stop-opacity="0.15"/>
     </linearGradient>
+    <pattern id="techGrid" width="60" height="60" patternUnits="userSpaceOnUse">
+      <path d="M 60 0 L 0 0 0 60" fill="none" stroke="${theme.gridColor || '#0E2238'}" stroke-width="1"/>
+    </pattern>
+    <filter id="cyanGlow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="4" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
   </defs>
 
   <rect width="1080" height="1080" fill="url(#bgGrad)"/>
+  <rect width="1080" height="1080" fill="url(#techGrid)" opacity="0.65"/>
 
   <!-- Editorial architectural framing -->
   <rect x="48" y="48" width="984" height="984" rx="24" fill="none" stroke="${theme.accent}" stroke-opacity="0.35" stroke-width="2"/>
   <circle cx="930" cy="180" r="220" fill="${theme.secondary}" fill-opacity="0.22"/>
-  <circle cx="930" cy="180" r="140" fill="none" stroke="${theme.accent}" stroke-opacity="0.25" stroke-width="1.5"/>
+  <circle cx="930" cy="180" r="140" fill="none" stroke="${theme.accent}" stroke-opacity="0.3" stroke-width="1.5"/>
 
   <!-- Event Badge -->
-  <rect x="96" y="128" width="420" height="52" rx="26" fill="${theme.accent}" fill-opacity="0.18" stroke="${theme.accent}" stroke-width="1.5"/>
+  <rect x="96" y="128" width="440" height="52" rx="26" fill="${theme.accent}" fill-opacity="0.14" stroke="${theme.accent}" stroke-width="1.5"/>
   <text x="124" y="162" font-family="Arial, Helvetica, sans-serif" font-size="22" font-weight="700" letter-spacing="2.5" fill="${theme.accent}">${escapeXml(badge.toUpperCase())}</text>
 
   <!-- Accent divider -->
-  <rect x="96" y="250" width="160" height="5" rx="2.5" fill="url(#goldLine)"/>
+  <rect x="96" y="250" width="160" height="5" rx="2.5" fill="url(#cyanLine)"/>
 
   <!-- Main Headline -->
   ${headlineSvg}
@@ -221,10 +245,19 @@ class DesignStudio {
   <!-- Subheadline -->
   ${subSvg}
 
-  <!-- Bottom Brand Bar -->
-  <line x1="96" y1="900" x2="984" y2="900" stroke="${theme.accent}" stroke-opacity="0.3" stroke-width="1.5"/>
-  <text x="96" y="958" font-family="Arial, Helvetica, sans-serif" font-size="22" font-weight="700" letter-spacing="3" fill="${theme.accent}">${escapeXml(footerLabel)}</text>
-  <text x="984" y="958" text-anchor="end" font-family="Arial, Helvetica, sans-serif" font-size="20" fill="${theme.textMuted}">24/7 GUEST COMMUNICATION</text>
+  <!-- Bottom Brand Bar with Antares Constellation 'A' Mark -->
+  <line x1="96" y1="890" x2="984" y2="890" stroke="${theme.accent}" stroke-opacity="0.35" stroke-width="1.5"/>
+  <g transform="translate(96, 922)" filter="url(#cyanGlow)">
+    <line x1="20" y1="6" x2="4" y2="48" stroke="${theme.accent}" stroke-width="3.5" stroke-linecap="round"/>
+    <line x1="20" y1="6" x2="36" y2="48" stroke="${theme.accent}" stroke-width="3.5" stroke-linecap="round"/>
+    <circle cx="20" cy="6" r="4.5" fill="${theme.bgTop}" stroke="${theme.accent}" stroke-width="2.5"/>
+    <circle cx="11" cy="29" r="3.5" fill="${theme.bgTop}" stroke="${theme.accent}" stroke-width="2"/>
+    <circle cx="29" cy="29" r="3.5" fill="${theme.bgTop}" stroke="${theme.accent}" stroke-width="2"/>
+    <circle cx="4" cy="48" r="3.5" fill="${theme.bgTop}" stroke="${theme.accent}" stroke-width="2"/>
+    <circle cx="36" cy="48" r="3.5" fill="${theme.bgTop}" stroke="${theme.accent}" stroke-width="2"/>
+  </g>
+  <text x="148" y="962" font-family="Arial, Helvetica, sans-serif" font-size="28" font-weight="700" letter-spacing="5" fill="${theme.textMain}">${escapeXml(footerLabel)}</text>
+  <text x="984" y="960" text-anchor="end" font-family="Arial, Helvetica, sans-serif" font-size="18" letter-spacing="2" fill="${theme.textMuted}">AUTOMATION · INTELLIGENCE · GROWTH</text>
 </svg>`;
   }
 
@@ -236,7 +269,7 @@ class DesignStudio {
     headline,
     subheadline,
     caption,
-    themeName = 'luxury_gold',
+    themeName = 'antares_brand',
     platform = 'facebook',
     notifyOperator = true
   }) {
