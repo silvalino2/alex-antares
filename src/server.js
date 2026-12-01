@@ -22,6 +22,7 @@ const { databaseBackupEngine } = require('./database/backup');
 const { connectionsManager } = require('./console/connectionsManager');
 const { renderDashboardHtml } = require('./console/dashboardHtml');
 const { designStudio } = require('./agents/agent1Social/designStudio');
+const { videoStudio } = require('./agents/agent1Social/videoStudio');
 
 function createServer() {
   const app = express();
@@ -85,6 +86,28 @@ function createServer() {
         notifyOperator: false
       });
       res.json({ success: true, ...created });
+    } catch (err) {
+      res.status(500).json({ error: 'INTERNAL_ERROR', message: err.message });
+    }
+  });
+
+  app.get('/api/videos', operatorHttpAuthMiddleware, async (req, res) => {
+    try {
+      const videos = await videoStudio.listVideos(20);
+      res.json({ success: true, videos });
+    } catch (err) {
+      res.status(500).json({ error: 'INTERNAL_ERROR', message: err.message });
+    }
+  });
+
+  app.post('/api/videos/create', operatorHttpAuthMiddleware, async (req, res) => {
+    try {
+      const video = await videoStudio.createMotionVideo({
+        topic: req.body?.topic,
+        aspect: req.body?.aspect || '1:1',
+        platform: req.body?.platform || 'instagram'
+      });
+      res.json({ success: true, video });
     } catch (err) {
       res.status(500).json({ error: 'INTERNAL_ERROR', message: err.message });
     }

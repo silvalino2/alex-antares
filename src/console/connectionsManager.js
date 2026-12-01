@@ -174,11 +174,12 @@ class ConnectionsManager {
       const db = getDatabase();
       const col = db.collection(CONNECTIONS_COLLECTION);
       for (const [key, value] of Object.entries(validUpdates)) {
-        await col.updateOne(
-          { key },
-          { $set: { key, value, updatedAt: new Date().toISOString() } },
-          { upsert: true }
-        );
+        const existing = await col.findOne({ key });
+        if (existing) {
+          await col.updateOne({ key }, { $set: { key, value, updatedAt: new Date().toISOString() } });
+        } else {
+          await col.insertOne({ key, value, updatedAt: new Date().toISOString() });
+        }
       }
     } catch (err) {
       logger.warn('CONNECTIONS_DB_PERSIST_SKIPPED', { error: err.message });
@@ -203,7 +204,8 @@ class ConnectionsManager {
     try {
       const db = getDatabase();
       const col = db.collection(CONNECTIONS_COLLECTION);
-      const docs = await col.find({}).toArray();
+      const cursor = await col.find({});
+      const docs = await cursor.toArray();
       if (docs && docs.length > 0) {
         const updates = {};
         for (const d of docs) {

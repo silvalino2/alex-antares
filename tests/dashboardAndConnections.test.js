@@ -105,4 +105,29 @@ describe('Physical Web Dashboard & Runtime Connections', () => {
       fs.unlinkSync(data.filePath);
     }
   });
+
+  test('POST /api/videos/create and GET /api/videos create and list motion videos', async () => {
+    const createRes = await fetch(`${baseUrl}/api/videos/create`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer test_dashboard_secret_key_123'
+      },
+      body: JSON.stringify({ topic: '24/7 Direct Booking Recovery', aspect: '9:16', platform: 'instagram' })
+    });
+
+    assert.equal(createRes.status, 200);
+    const created = await createRes.json();
+    assert.equal(created.success, true);
+    assert.ok(created.video.videoId);
+    assert.equal(created.video.aspect, '9:16');
+    assert.doesNotMatch(created.video.script.beat2, /\bAI\b/);
+
+    const listRes = await fetch(`${baseUrl}/api/videos`, {
+      headers: { Authorization: 'Bearer test_dashboard_secret_key_123' }
+    });
+    assert.equal(listRes.status, 200);
+    const listData = await listRes.json();
+    assert.ok(listData.videos.some(v => v.videoId === created.video.videoId));
+  });
 });

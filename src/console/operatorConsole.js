@@ -127,6 +127,9 @@ class OperatorConsole {
         case 'design':
           return await this.cmdDesign(parts.slice(1).join(' '));
 
+        case 'video':
+          return await this.cmdVideo(parts.slice(1).join(' '));
+
         case 'post':
           return await this.cmdPost(normalized);
 
@@ -459,6 +462,16 @@ class OperatorConsole {
     };
   }
 
+  async cmdVideo(argStr) {
+    const topic = (argStr || '').trim() || '24/7 Hospitality Booking Recovery';
+    const { videoStudio } = require('../agents/agent1Social/videoStudio');
+    const vid = await videoStudio.createMotionVideo({ topic, aspect: '9:16', platform: 'instagram' });
+    return {
+      success: true,
+      reply: `🎬 *Motion Video Created & Ready on Dashboard!*\n• Video ID: \`${vid.videoId}\`\n• Beat 1: "${vid.script.beat1}"\n• Beat 2: "${vid.script.beat2}"\n• Beat 3: "${vid.script.beat3}"\n• Open \`/dashboard\` → Video Studio to play or download.`
+    };
+  }
+
   async cmdPost(rawCommand) {
     // Format: post <platform>: <text>  OR  post <text> (defaults to facebook)
     const body = rawCommand.replace(/^post\s*/i, '').trim();
@@ -520,6 +533,7 @@ class OperatorConsole {
     reply += `• \`/digest\` — Generate on-demand daily operational digest\n`;
     reply += `• \`/ideas [platform]\` — Brainstorm & send fresh content ideas\n`;
     reply += `• \`/design <topic>\` — Generate a branded graphic & hand to Social Manager\n`;
+    reply += `• \`/video <topic>\` — Generate a kinetic motion video (view on Dashboard)\n`;
     reply += `• \`/post <platform>: <text>\` — Publish your own content immediately\n`;
     reply += `• \`/audit [hours]\` — Run compliance and security sentinel scan\n`;
     reply += `• \`/backup\` — Execute on-demand database snapshot\n`;

@@ -161,6 +161,7 @@ function renderDashboardHtml() {
       <button class="tab-btn active" onclick="switchTab('connections', this)">🔌 Connections</button>
       <button class="tab-btn" onclick="switchTab('pending', this)">📥 Pending Queue</button>
       <button class="tab-btn" onclick="switchTab('studio', this)">🎨 Social & Design Studio</button>
+      <button class="tab-btn" onclick="switchTab('videos', this)">🎬 Video Studio</button>
       <button class="tab-btn" onclick="switchTab('system', this)">⚙️ System & Audit</button>
     </div>
 
@@ -217,6 +218,43 @@ function renderDashboardHtml() {
           <input type="text" id="design-topic" placeholder="e.g. World Tourism Day or 24/7 Booking Recovery" />
           <button class="btn" onclick="generateDesign()">Create Branded Design</button>
           <div class="svg-preview" id="design-preview"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 3B: VIDEO STUDIO -->
+    <div id="tab-videos" class="panel">
+      <div class="grid">
+        <div class="card">
+          <div class="card-title" style="margin-bottom:10px;">🎬 Kinetic Motion Video Generator</div>
+          <p class="hint">Creates a 10-second SaaS-style kinetic typography & Antares logo reveal advert.</p>
+          <label>Ad Topic / Offer</label>
+          <input type="text" id="video-topic" placeholder="e.g. 24/7 Hospitality Booking Recovery" />
+          <label>Format</label>
+          <select id="video-aspect">
+            <option value="1:1">Square Feed (1080×1080)</option>
+            <option value="9:16">Vertical Reels / TikTok (1080×1920)</option>
+          </select>
+          <label>Target Platform</label>
+          <select id="video-platform">
+            <option value="instagram">Instagram</option>
+            <option value="facebook">Facebook</option>
+          </select>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;">
+            <button class="btn" onclick="generateVideo()">🎬 Generate Motion Video</button>
+            <button class="btn secondary" onclick="downloadCurrentVideo()">⬇️ Download Video (.webm)</button>
+          </div>
+          <div style="margin-top:16px;">
+            <canvas id="video-canvas" width="1080" height="1080" style="width:100%;max-width:380px;border-radius:12px;border:1px solid var(--border);background:#060A12;"></canvas>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title">📼 Saved Motion Videos</div>
+            <button class="btn secondary" style="margin-top:0;" onclick="loadVideos()">Refresh</button>
+          </div>
+          <div id="videos-list"><p class="hint">No videos yet. Generate your first motion ad!</p></div>
         </div>
       </div>
     </div>
@@ -295,6 +333,7 @@ function renderDashboardHtml() {
       document.getElementById('tab-' + name).classList.add('active');
       btn.classList.add('active');
       if (name === 'pending') loadPending();
+      if (name === 'videos') loadVideos();
       if (name === 'system') loadSystem();
     }
 
@@ -378,6 +417,186 @@ function renderDashboardHtml() {
       const res = await api('/api/designs/create', { method: 'POST', body: JSON.stringify({ topic }) });
       document.getElementById('design-preview').innerHTML = res.svgContent || '';
       toast('Branded design created & queued!');
+    }
+
+    let currentVideoSpec = null;
+    let videoAnimFrame = null;
+
+    function drawVideoFrame(ctx, W, H, tSec, spec) {
+      const s = spec?.script || {
+        beat1: 'MISSED CALLS COST BOOKINGS.',
+        beat2: '24/7 AUTOMATED GUEST CARE.',
+        pills: ['WhatsApp', 'SMS', 'Voice'],
+        beat3: 'RECOVER EVERY DIRECT BOOKING.'
+      };
+      // Background + subtle blueprint grid
+      ctx.fillStyle = '#060A12';
+      ctx.fillRect(0, 0, W, H);
+      ctx.strokeStyle = 'rgba(16, 35, 56, 0.55)';
+      ctx.lineWidth = 1;
+      for (let x = 0; x < W; x += 60) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
+      for (let y = 0; y < H; y += 60) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
+
+      ctx.textAlign = 'center';
+      const cx = W / 2;
+      const cy = H / 2;
+
+      if (tSec < 2.5) {
+        const alpha = Math.min(1, tSec * 2.5);
+        ctx.fillStyle = 'rgba(241, 247, 255, ' + alpha + ')';
+        ctx.font = 'bold 58px Arial, sans-serif';
+        wrapCanvasText(ctx, s.beat1, cx, cy - 10, W - 160, 72);
+      } else if (tSec < 5.5) {
+        const local = tSec - 2.5;
+        const sweep = Math.min(1, local * 2);
+        ctx.fillStyle = '#00C2FF';
+        ctx.fillRect(cx - 180 * sweep, cy - 130, 360 * sweep, 5);
+        ctx.fillStyle = '#F1F7FF';
+        ctx.font = 'bold 52px Arial, sans-serif';
+        wrapCanvasText(ctx, s.beat2, cx, cy - 50, W - 160, 64);
+        const pills = s.pills || ['WhatsApp', 'SMS', 'Voice'];
+        pills.forEach((p, idx) => {
+          if (local > 0.35 + idx * 0.3) {
+            const px = cx + (idx - 1) * 230;
+            ctx.fillStyle = 'rgba(0, 194, 255, 0.14)';
+            ctx.strokeStyle = '#00C2FF';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.roundRect(px - 95, cy + 50, 190, 56, 28);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = '#7DD3FC';
+            ctx.font = 'bold 26px Arial, sans-serif';
+            ctx.fillText('✓ ' + p, px, cy + 87);
+          }
+        });
+      } else if (tSec < 7.5) {
+        const alpha = Math.min(1, (tSec - 5.5) * 2.5);
+        ctx.fillStyle = 'rgba(0, 194, 255, ' + alpha + ')';
+        ctx.font = 'bold 54px Arial, sans-serif';
+        wrapCanvasText(ctx, s.beat3, cx, cy, W - 160, 68);
+      } else {
+        const alpha = Math.min(1, (tSec - 7.5) * 2);
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        // Antares Constellation A Mark
+        const ax = cx - 220;
+        const ay = cy - 70;
+        ctx.strokeStyle = '#00C2FF';
+        ctx.lineWidth = 6;
+        ctx.beginPath(); ctx.moveTo(ax + 40, ay); ctx.lineTo(ax, ay + 100); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(ax + 40, ay); ctx.lineTo(ax + 80, ay + 100); ctx.stroke();
+        [[ax + 40, ay], [ax + 20, ay + 52], [ax + 60, ay + 52], [ax, ay + 100], [ax + 80, ay + 100]].forEach(([nx, ny]) => {
+          ctx.fillStyle = '#060A12';
+          ctx.beginPath(); ctx.arc(nx, ny, 7, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        });
+        ctx.fillStyle = '#F1F7FF';
+        ctx.font = 'bold 82px Arial, sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText('NTARES', ax + 96, ay + 95);
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#00C2FF';
+        ctx.fillRect(cx - 260, cy + 58, 520, 2);
+        ctx.fillStyle = '#7DD3FC';
+        ctx.font = 'bold 20px Arial, sans-serif';
+        ctx.fillText('AUTOMATION  ·  INTELLIGENCE  ·  GROWTH', cx, cy + 96);
+        ctx.restore();
+      }
+    }
+
+    function wrapCanvasText(ctx, text, x, y, maxW, lineH) {
+      const words = String(text || '').split(' ');
+      let line = '';
+      let lines = [];
+      for (const w of words) {
+        const test = (line + ' ' + w).trim();
+        if (ctx.measureText(test).width > maxW && line) {
+          lines.push(line);
+          line = w;
+        } else { line = test; }
+      }
+      if (line) lines.push(line);
+      lines.forEach((l, i) => ctx.fillText(l, x, y + i * lineH));
+    }
+
+    function playVideoSpec(spec) {
+      currentVideoSpec = spec;
+      const canvas = document.getElementById('video-canvas');
+      canvas.width = 1080;
+      canvas.height = spec.aspect === '9:16' ? 1920 : 1080;
+      const ctx = canvas.getContext('2d');
+      if (videoAnimFrame) cancelAnimationFrame(videoAnimFrame);
+      const start = performance.now();
+      function loop(now) {
+        const elapsed = ((now - start) / 1000) % 10;
+        drawVideoFrame(ctx, canvas.width, canvas.height, elapsed, spec);
+        videoAnimFrame = requestAnimationFrame(loop);
+      }
+      videoAnimFrame = requestAnimationFrame(loop);
+    }
+
+    async function generateVideo() {
+      const topic = document.getElementById('video-topic').value.trim() || '24/7 Hospitality Booking Recovery';
+      const aspect = document.getElementById('video-aspect').value;
+      const platform = document.getElementById('video-platform').value;
+      const res = await api('/api/videos/create', { method: 'POST', body: JSON.stringify({ topic, aspect, platform }) });
+      if (res.video) {
+        playVideoSpec(res.video);
+        await loadVideos();
+        toast('Motion video created & playing!');
+      }
+    }
+
+    async function loadVideos() {
+      const data = await api('/api/videos');
+      const list = document.getElementById('videos-list');
+      if (!data.videos || data.videos.length === 0) {
+        list.innerHTML = '<p class="hint">No videos yet. Generate your first motion ad!</p>';
+        return;
+      }
+      window.__savedVideos = data.videos;
+      list.innerHTML = data.videos.map((v, idx) =>
+        '<div class="item-row"><div><strong>' + v.topic + '</strong><p class="hint">' + v.aspect + ' · ' + v.platform.toUpperCase() + ' · ' + v.script.beat1 + '</p></div>' +
+        '<button class="btn secondary" style="margin-top:0;" onclick="playVideoSpec(window.__savedVideos[' + idx + '])">▶ Play</button></div>'
+      ).join('');
+      if (!currentVideoSpec) playVideoSpec(data.videos[0]);
+    }
+
+    function downloadCurrentVideo() {
+      if (!currentVideoSpec) return toast('Generate or play a video first');
+      const canvas = document.getElementById('video-canvas');
+      if (!canvas.captureStream || typeof MediaRecorder === 'undefined') {
+        return toast('Browser does not support MediaRecorder export');
+      }
+      toast('Recording 10-second WebM video...');
+      const stream = canvas.captureStream(60);
+      const recorder = new MediaRecorder(stream, { mimeType: 'video/webm' });
+      const chunks = [];
+      recorder.ondataavailable = (e) => { if (e.data.size > 0) chunks.push(e.data); };
+      recorder.onstop = () => {
+        const blob = new Blob(chunks, { type: 'video/webm' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = (currentVideoSpec.videoId || 'antares-motion') + '.webm';
+        a.click();
+        toast('Video downloaded!');
+      };
+      const ctx = canvas.getContext('2d');
+      if (videoAnimFrame) cancelAnimationFrame(videoAnimFrame);
+      const start = performance.now();
+      recorder.start();
+      function recLoop(now) {
+        const elapsed = (now - start) / 1000;
+        if (elapsed >= 10) {
+          recorder.stop();
+          playVideoSpec(currentVideoSpec);
+          return;
+        }
+        drawVideoFrame(ctx, canvas.width, canvas.height, elapsed, currentVideoSpec);
+        videoAnimFrame = requestAnimationFrame(recLoop);
+      }
+      videoAnimFrame = requestAnimationFrame(recLoop);
     }
 
     async function runCmd(command) {
