@@ -1,0 +1,108 @@
+const { describe, test, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+
+process.env.NODE_ENV = 'test';
+process.env.OPERATOR_API_KEY = 'test_dashboard_secret_key_123';
+
+const { connectToDatabase, closeDatabase } = require('../src/database/connection');
+const { initializeStateStore } = require('../src/database/stateStore');
+const { createServer } = require('../src/server');
+const { config } = require('../src/config');
+const { maskSecret } = require('../src/console/connectionsManager');
+
+describe('Physical Web Dashboard & Runtime Connections', () => {
+  let server;
+  let baseUrl;
+
+  before(async () => {
+    config.operator.apiKey = 'test_dashboard_secret_key_123';
+    await connectToDatabase();
+    await initializeStateStore();
+    const app = createServer();
+    await new Promise((resolve) => {
+      server = app.listen(0, () => {
+        const { port } = server.address();
+        baseUrl = `http://127.0.0.1:${port}`;
+        resolve();
+      });
+    });
+  });
+
+  after(async () => {
+    if (server) {
+      await new Promise((resolve) => server.close(resolve));
+    }
+    await closeDatabase();
+  });
+
+  test('GET /dashboard serves branded HTML UI without leaking secrets', async () => {
+    const res = await fetch(`${baseUrl}/dashboard`);
+    assert.equal(res.status, 200);
+    const html = await res.text();
+    assert.ok(html.includes('ALEX ANTARES'));
+    assert.ok(html.includes('Connections'));
+    assert.ok(!html.includes('test_dashboard_secret_key_123'));
+  });
+
+  test('GET /api/connections requires auth and masks secret tokens', async () => {
+    const unauth = await fetch(`${baseUrl}/api/connections`);
+    assert.equal(unauth.status, 401);
+
+    const auth = await fetch(`${baseUrl}/api/connections`, {
+      headers: { Authorization: 'Bearer test_dashboard_secret_key_123' }
+    });
+    assert.equal(auth.status, 200);
+    const data = await auth.json();
+    assert.equal(data.success, true);
+    assert.ok(data.connections.telegram);
+    assert.ok(data.connections.whatsapp);
+    assert.ok(data.connections.social);
+    assert.ok(data.connections.llm);
+    assert.ok(data.connections.voice);
+  });
+
+  test('POST /api/connections updates runtime handles and masks secrets in response', async () => {
+    const res = await fetch(`${baseUrl}/api/connections`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer test_dashboard_secret_key_123'
+      },
+      body: JSON.stringify({
+        FACEBOOK_PAGE_ID: 'fb_page_987654',
+        FACEBOOK_PAGE_ACCESS_TOKEN: 'EAABsbCS_super_secret_token_9999',
+        INSTAGRAM_BUSINESS_ACCOUNT_ID: 'ig_biz_112233'
+      })
+    });
+
+    assert.equal(res.status, 200);
+    const data = await res.json();
+    assert.equal(data.success, true);
+    assert.ok(data.updatedKeys.includes('FACEBOOK_PAGE_ID'));
+    assert.equal(data.status.social.connected, true);
+    const tokenPreview = data.status.social.fields.FACEBOOK_PAGE_ACCESS_TOKEN.preview;
+    assert.ok(!tokenPreview.includes('EAABsbCS_super_secret'), 'Raw token must NEVER be returned');
+    assert.ok(tokenPreview.endsWith('9999'));
+    assert.equal(maskSecret('abcdef1234').endsWith('1234'), true);
+  });
+
+  test('POST /api/designs/create returns branded SVG poster for dashboard preview', async () => {
+    const res = await fetch(`${baseUrl}/api/designs/create`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer test_dashboard_secret_key_123'
+      },
+      body: JSON.stringify({ topic: 'Holiday Booking Automation' })
+    });
+
+    assert.equal(res.status, 200);
+    const data = await res.json();
+    assert.equal(data.success, true);
+    assert.ok(data.svgContent.includes('<svg'));
+    if (data.filePath && fs.existsSync(data.filePath)) {
+      fs.unlinkSync(data.filePath);
+    }
+  });
+});

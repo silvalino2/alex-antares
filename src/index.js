@@ -26,6 +26,10 @@ async function bootstrap() {
     // 2. Initialize Persistent State Store & Kill Switches
     await initializeStateStore();
 
+    // 2b. Load any connections saved via the Web Dashboard
+    const { connectionsManager } = require('./console/connectionsManager');
+    await connectionsManager.loadPersistedConnections();
+
     // 3. Start Persistent Mongo-Backed Job Queue
     jobQueue.start();
 

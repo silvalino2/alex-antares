@@ -19,6 +19,9 @@ const { heartbeatMonitor } = require('./monitoring/heartbeat');
 const { dailyDigest } = require('./audit/dailyDigest');
 const { auditChecker } = require('./audit/auditChecker');
 const { databaseBackupEngine } = require('./database/backup');
+const { connectionsManager } = require('./console/connectionsManager');
+const { renderDashboardHtml } = require('./console/dashboardHtml');
+const { designStudio } = require('./agents/agent1Social/designStudio');
 
 function createServer() {
   const app = express();
@@ -32,6 +35,59 @@ function createServer() {
   app.use((req, res, next) => {
     logger.debug('HTTP_REQUEST_INBOUND', { method: req.method, path: req.path, ip: req.ip });
     next();
+  });
+
+  // ==========================================
+  // PHYSICAL WEB DASHBOARD (OPERATOR UI)
+  // ==========================================
+  app.get('/', (req, res) => {
+    res.redirect('/dashboard');
+  });
+
+  app.get('/dashboard', (req, res) => {
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.send(renderDashboardHtml());
+  });
+
+  // ==========================================
+  // CONNECTIONS & DESIGN STUDIO API (AUTH REQUIRED)
+  // ==========================================
+  app.get('/api/connections', operatorHttpAuthMiddleware, (req, res) => {
+    res.json({ success: true, connections: connectionsManager.getConnectionsStatus() });
+  });
+
+  app.post('/api/connections', operatorHttpAuthMiddleware, async (req, res) => {
+    try {
+      const result = await connectionsManager.updateConnections(req.body || {});
+      res.json({ success: true, ...result });
+    } catch (err) {
+      res.status(500).json({ error: 'INTERNAL_ERROR', message: err.message });
+    }
+  });
+
+  app.post('/api/connections/telegram-webhook', operatorHttpAuthMiddleware, async (req, res) => {
+    try {
+      const result = await connectionsManager.registerTelegramWebhook(req.body?.baseUrl);
+      res.json(result);
+    } catch (err) {
+      res.status(400).json({ success: false, error: err.message });
+    }
+  });
+
+  app.post('/api/designs/create', operatorHttpAuthMiddleware, async (req, res) => {
+    try {
+      const topic = (req.body?.topic || '').trim() || '24/7 Hospitality Guest Care';
+      const created = await designStudio.createDesignAndHandOff({
+        eventName: topic,
+        headline: topic,
+        subheadline: 'Automated WhatsApp, SMS & Voice Guest Care by Antares',
+        platform: req.body?.platform || 'facebook',
+        notifyOperator: false
+      });
+      res.json({ success: true, ...created });
+    } catch (err) {
+      res.status(500).json({ error: 'INTERNAL_ERROR', message: err.message });
+    }
   });
 
   // ==========================================
