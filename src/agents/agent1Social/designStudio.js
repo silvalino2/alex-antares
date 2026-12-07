@@ -7,10 +7,14 @@
 
 const fs = require('fs');
 const path = require('path');
+const { getDatabase } = require('../../database/connection');
+const { config } = require('../../config');
 const { contentLibrary } = require('../../memory/contentLibrary');
 const { validateOutboundText } = require('../../security/validator');
 const { recordAuditEvent } = require('../../database/auditLog');
 const { logger } = require('../../utils/logger');
+
+const DESIGNS_COLLECTION = 'generated_designs';
 
 function getEscalationEngine() {
   return require('../agent2Escalation/escalationEngine').escalationEngine;
@@ -293,6 +297,11 @@ class DesignStudio {
     const filePath = path.join(this.outputDir, `${designId}.svg`);
     fs.writeFileSync(filePath, svgContent, 'utf8');
 
+    const baseUrl = String(config.appBaseUrl || '').replace(/\/+$/, '');
+    const publicSvgUrl = `${baseUrl}/public/designs/${designId}.svg`;
+    const publicPngUrl = `${baseUrl}/public/media/${designId}.png`;
+    const defaultFallbackPngUrl = `${baseUrl}/public/assets/antares-post-default.png`;
+
     // Hand off to Social Media Manager's content_library
     const draft = await contentLibrary.addDraft({
       platform,
@@ -301,8 +310,32 @@ class DesignStudio {
       bodyText: safeCaption,
       callToAction: 'DM Victor for system specs.',
       mediaAssetPath: filePath,
+      mediaUrl: defaultFallbackPngUrl,
       designId
     });
+
+    // Persist design in MongoDB so flyers survive Railway restarts and appear on the Dashboard
+    const designDoc = {
+      designId,
+      eventName: eventName || safeHeadline,
+      headline: safeHeadline,
+      subheadline: safeSub,
+      caption: safeCaption,
+      platform,
+      svgContent,
+      pngBase64: null,
+      publicSvgUrl,
+      publicPngUrl,
+      contentId: draft.contentId,
+      createdAt: new Date().toISOString()
+    };
+
+    try {
+      const db = getDatabase();
+      await db.collection(DESIGNS_COLLECTION).insertOne(designDoc);
+    } catch (err) {
+      logger.warn('DESIGN_DB_PERSIST_SKIPPED', { error: err.message });
+    }
 
     await recordAuditEvent({
       agent: 'design_studio',
@@ -332,8 +365,57 @@ class DesignStudio {
       designId,
       filePath,
       svgContent,
+      publicSvgUrl,
+      publicPngUrl,
       draft
     };
+  }
+
+  /**
+   * Lists persisted flyers newest-first for the Dashboard
+   */
+  async listDesigns(limit = 20) {
+    try {
+      const db = getDatabase();
+      const cursor = await db.collection(DESIGNS_COLLECTION).find({});
+      const docs = await cursor.toArray();
+      return (docs || [])
+        .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
+        .slice(0, limit)
+        .map(d => ({
+          designId: d.designId,
+          eventName: d.eventName,
+          headline: d.headline,
+          caption: d.caption,
+          platform: d.platform,
+          svgContent: d.svgContent,
+          hasPng: Boolean(d.pngBase64),
+          publicSvgUrl: d.publicSvgUrl,
+          publicPngUrl: d.publicPngUrl,
+          contentId: d.contentId,
+          createdAt: d.createdAt
+        }));
+    } catch (err) {
+      logger.warn('DESIGN_LIST_FAILED', { error: err.message });
+      return [];
+    }
+  }
+
+  async getDesignById(designId) {
+    const db = getDatabase();
+    return await db.collection(DESIGNS_COLLECTION).findOne({ designId });
+  }
+
+  async attachPngToDesign(designId, pngBase64) {
+    const cleanB64 = String(pngBase64 || '').replace(/^data:image\/png;base64,/, '');
+    if (!cleanB64) throw new Error('Invalid PNG data');
+    const db = getDatabase();
+    await db.collection(DESIGNS_COLLECTION).updateOne(
+      { designId },
+      { $set: { pngBase64: cleanB64, updatedAt: new Date().toISOString() } }
+    );
+    const baseUrl = String(config.appBaseUrl || '').replace(/\/+$/, '');
+    return { designId, publicPngUrl: `${baseUrl}/public/media/${designId}.png` };
   }
 
   /**

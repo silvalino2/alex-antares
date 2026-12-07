@@ -204,5 +204,43 @@ describe('Physical Web Dashboard & Runtime Connections', () => {
     assert.equal(postRes.status, 200);
     const postData = await postRes.json();
     assert.equal(postData.success, true);
+
+    // 4. Flyer persistence (GET /api/designs), PNG upload, and public media serving
+    const designRes = await fetch(`${baseUrl}/api/designs/create`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer test_dashboard_secret_key_123'
+      },
+      body: JSON.stringify({ topic: 'Flyer Gallery Test' })
+    });
+    const designCreated = await designRes.json();
+    if (designCreated.filePath && fs.existsSync(designCreated.filePath)) {
+      fs.unlinkSync(designCreated.filePath);
+    }
+
+    const listDesignsRes = await fetch(`${baseUrl}/api/designs`, {
+      headers: { Authorization: 'Bearer test_dashboard_secret_key_123' }
+    });
+    const listDesignsData = await listDesignsRes.json();
+    assert.ok(listDesignsData.designs.some(d => d.designId === designCreated.designId));
+
+    const pngUploadRes = await fetch(`${baseUrl}/api/designs/${designCreated.designId}/png`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer test_dashboard_secret_key_123'
+      },
+      body: JSON.stringify({ pngBase64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=' })
+    });
+    assert.equal(pngUploadRes.status, 200);
+
+    const publicPngRes = await fetch(`${baseUrl}/public/media/${designCreated.designId}.png`);
+    assert.equal(publicPngRes.status, 200);
+    assert.equal(publicPngRes.headers.get('content-type'), 'image/png');
+
+    const defaultAssetRes = await fetch(`${baseUrl}/public/assets/antares-post-default.png`);
+    assert.equal(defaultAssetRes.status, 200);
+    assert.equal(defaultAssetRes.headers.get('content-type'), 'image/png');
   });
 });

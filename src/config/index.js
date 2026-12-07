@@ -26,7 +26,8 @@ function parseList(val, defaultVal = []) {
 const config = {
   env: process.env.NODE_ENV || 'development',
   port: parseNumber(process.env.PORT, 3000),
-  appBaseUrl: process.env.APP_BASE_URL || 'http://localhost:3000',
+  appBaseUrl: process.env.APP_BASE_URL ||
+    (process.env.RAILWAY_PUBLIC_DOMAIN ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}` : 'http://localhost:3000'),
 
   // OPERATOR SETTINGS
   operator: {

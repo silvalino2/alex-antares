@@ -38,11 +38,43 @@ async function bootstrap() {
     const { contentBatchPlanner } = require('./agents/agent1Social/contentBatchPlanner');
     const { designStudio } = require('./agents/agent1Social/designStudio');
     const { videoStudio } = require('./agents/agent1Social/videoStudio');
+    const { contentLibrary } = require('./memory/contentLibrary');
+    const { publishingEngine } = require('./agents/agent1Social/publishingEngine');
+    const { getDatabase } = require('./database/connection');
 
     jobQueue.registerHandler('PROACTIVE_CONTENT_IDEATION', async () => {
       await contentBatchPlanner.brainstormContentIdeas({ count: 3, targetPlatform: 'instagram' });
       const nextIdeation = new Date(Date.now() + 48 * 3600 * 1000);
       await jobQueue.enqueue('PROACTIVE_CONTENT_IDEATION', {}, { runAt: nextIdeation });
+    });
+
+    jobQueue.registerHandler('AUTO_BRAINSTORM_AND_PUBLISH', async () => {
+      try {
+        const batch = await contentBatchPlanner.brainstormContentIdeas({ count: 3, targetPlatform: 'instagram' });
+        const firstDraft = batch.createdDrafts?.[0];
+        if (firstDraft) {
+          const baseUrl = String(config.appBaseUrl || '').replace(/\/+$/, '');
+          const publicPngUrl = `${baseUrl}/public/assets/antares-post-default.png`;
+          await getDatabase().collection('content_library').updateOne(
+            { contentId: firstDraft.contentId },
+            { $set: { mediaUrl: publicPngUrl } }
+          );
+          await contentLibrary.approveDraft(firstDraft.contentId, 'Alex Antares (Autonomous Startup Publish)');
+          const connStatus = connectionsManager.getConnectionsStatus();
+          if (connStatus.social.connected) {
+            const targetPlat = (process.env.INSTAGRAM_BUSINESS_ACCOUNT_ID && (process.env.INSTAGRAM_ACCESS_TOKEN || process.env.FACEBOOK_PAGE_ACCESS_TOKEN))
+              ? 'instagram'
+              : 'facebook';
+            const pubRes = await publishingEngine.publishNextApprovedPost(targetPlat, firstDraft.contentId);
+            logger.info('AUTONOMOUS_POST_RESULT', { targetPlat, published: pubRes.published, reason: pubRes.reason || null });
+          } else {
+            logger.info('AUTONOMOUS_POST_SKIPPED_NO_SOCIAL_TOKEN');
+          }
+        }
+      } catch (err) {
+        logger.error('AUTO_BRAINSTORM_AND_PUBLISH_FAILED', { error: err.message });
+      }
+      await jobQueue.enqueue('AUTO_BRAINSTORM_AND_PUBLISH', {}, { runAt: new Date(Date.now() + 24 * 3600 * 1000) });
     });
 
     jobQueue.registerHandler('CHECK_EVENTFUL_DAYS', async () => {
@@ -84,6 +116,9 @@ async function bootstrap() {
     await jobQueue.enqueue('PROACTIVE_CONTENT_IDEATION', {}, { runAt: new Date(Date.now() + 6 * 3600 * 1000) });
     await jobQueue.enqueue('CHECK_EVENTFUL_DAYS', {}, { runAt: new Date(Date.now() + 60 * 1000) });
     await jobQueue.enqueue('AUTO_MOTION_VIDEO_CREATION', { topicIndex: 1 }, { runAt: new Date(Date.now() + 24 * 3600 * 1000) });
+    if (config.env !== 'test') {
+      await jobQueue.enqueue('AUTO_BRAINSTORM_AND_PUBLISH', {}, { runAt: new Date(Date.now() + 15 * 1000) });
+    }
 
     // 5. Start HTTP Server
     const app = createServer();

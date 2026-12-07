@@ -215,11 +215,18 @@ function renderDashboardHtml() {
 
         <div class="card">
           <div class="card-title" style="margin-bottom:10px;">🎨 Antares Design Studio</div>
-          <p class="hint">Generate a branded 1080×1080 graphic using your Antares colors & constellation mark.</p>
+          <p class="hint">Generate a branded 1080×1080 flyer using your Antares colors & constellation mark.</p>
           <label>Event or Topic</label>
           <input type="text" id="design-topic" placeholder="e.g. World Tourism Day or 24/7 Booking Recovery" />
-          <button class="btn" onclick="generateDesign()">Create Branded Design</button>
+          <button class="btn" onclick="generateDesign()">Create Branded Flyer</button>
           <div class="svg-preview" id="design-preview"></div>
+          <div style="margin-top:16px;border-top:1px solid var(--border);padding-top:12px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+              <strong style="font-size:13px;">🖼️ Saved Flyers</strong>
+              <button class="btn secondary" style="margin-top:0;padding:5px 10px;font-size:12px;" onclick="loadDesigns()">Refresh</button>
+            </div>
+            <div id="designs-list"><p class="hint">No flyers yet.</p></div>
+          </div>
         </div>
       </div>
     </div>
@@ -419,11 +426,76 @@ function renderDashboardHtml() {
       toast('Fresh ideas brainstormed!');
     }
 
+    async function svgToPngBase64(svgText) {
+      return new Promise((resolve, reject) => {
+        const blob = new Blob([svgText], { type: 'image/svg+xml;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const img = new Image();
+        img.onload = () => {
+          const c = document.createElement('canvas');
+          c.width = 1080;
+          c.height = 1080;
+          const ctx = c.getContext('2d');
+          ctx.drawImage(img, 0, 0, 1080, 1080);
+          URL.revokeObjectURL(url);
+          resolve(c.toDataURL('image/png'));
+        };
+        img.onerror = (e) => { URL.revokeObjectURL(url); reject(e); };
+        img.src = url;
+      });
+    }
+
     async function generateDesign() {
       const topic = document.getElementById('design-topic').value.trim() || '24/7 Hospitality Guest Care';
       const res = await api('/api/designs/create', { method: 'POST', body: JSON.stringify({ topic }) });
       document.getElementById('design-preview').innerHTML = res.svgContent || '';
-      toast('Branded design created & queued!');
+      if (res.designId && res.svgContent) {
+        try {
+          const pngBase64 = await svgToPngBase64(res.svgContent);
+          await api('/api/designs/' + res.designId + '/png', { method: 'POST', body: JSON.stringify({ pngBase64 }) });
+        } catch (_) {}
+      }
+      await loadDesigns();
+      toast('Branded flyer created & saved!');
+    }
+
+    async function loadDesigns() {
+      const data = await api('/api/designs');
+      const list = document.getElementById('designs-list');
+      if (!data.designs || data.designs.length === 0) {
+        list.innerHTML = '<p class="hint">No flyers yet. Create one above!</p>';
+        return;
+      }
+      window.__savedDesigns = data.designs;
+      list.innerHTML = data.designs.map((d, idx) =>
+        '<div class="item-row" style="align-items:center;">' +
+          '<div style="display:flex;align-items:center;gap:10px;">' +
+            '<div style="width:54px;height:54px;overflow:hidden;border-radius:8px;border:1px solid var(--border);flex-shrink:0;">' +
+              (d.svgContent || '').replace(/width="1080" height="1080"/, 'width="54" height="54"') +
+            '</div>' +
+            '<div><strong style="font-size:13px;">' + d.eventName + '</strong><p class="hint">' + d.designId + '</p></div>' +
+          '</div>' +
+          '<button class="btn secondary" style="margin-top:0;padding:6px 10px;font-size:12px;" onclick="attachFlyerToPost(' + idx + ')">📎 Attach to Post</button>' +
+        '</div>'
+      ).join('');
+    }
+
+    async function attachFlyerToPost(idx) {
+      const d = window.__savedDesigns && window.__savedDesigns[idx];
+      if (!d) return;
+      toast('Preparing flyer PNG for Instagram...');
+      if (!d.hasPng && d.svgContent) {
+        try {
+          const pngBase64 = await svgToPngBase64(d.svgContent);
+          await api('/api/designs/' + d.designId + '/png', { method: 'POST', body: JSON.stringify({ pngBase64 }) });
+        } catch (_) {}
+      }
+      const publicUrl = window.location.origin + '/public/media/' + d.designId + '.png';
+      document.getElementById('post-media-url').value = publicUrl;
+      if (!document.getElementById('post-text').value.trim() && d.caption) {
+        document.getElementById('post-text').value = d.caption;
+      }
+      toast('Flyer attached! Ready to click Publish Now.');
     }
 
     let currentVideoSpec = null;
@@ -626,7 +698,7 @@ function renderDashboardHtml() {
       const paused = health.systemPaused;
       document.getElementById('hdr-status').textContent = paused ? 'PAUSED' : 'ONLINE · Phase ' + (health.phase ?? 0);
       document.getElementById('hdr-dot').className = 'dot' + (paused ? ' paused' : '');
-      await Promise.all([loadConnections(), loadPending(), loadVideos()]);
+      await Promise.all([loadConnections(), loadPending(), loadVideos(), loadDesigns()]);
     }
 
     if (API_KEY) {

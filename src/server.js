@@ -4,6 +4,8 @@
  */
 
 const express = require('express');
+const fs = require('fs');
+const path = require('path');
 const { config } = require('./config');
 const { logger } = require('./utils/logger');
 const { operatorHttpAuthMiddleware } = require('./security/auth');
@@ -27,8 +29,8 @@ const { videoStudio } = require('./agents/agent1Social/videoStudio');
 function createServer() {
   const app = express();
 
-  // Parse JSON payloads with reasonable size limits
-  app.use(express.json({ limit: '1mb' }));
+  // Parse JSON payloads (5mb to support 1080x1080 flyer PNG uploads from dashboard)
+  app.use(express.json({ limit: '5mb' }));
   // Voice webhooks from Africa's Talking arrive as application/x-www-form-urlencoded
   app.use(express.urlencoded({ extended: true }));
 
@@ -51,8 +53,70 @@ function createServer() {
   });
 
   // ==========================================
+  // PUBLIC MEDIA HOSTING (FOR INSTAGRAM GRAPH API)
+  // ==========================================
+  app.get('/public/assets/:filename', (req, res) => {
+    const safeName = path.basename(req.params.filename || '');
+    const fullPath = path.resolve(process.cwd(), 'assets', safeName);
+    if (!fs.existsSync(fullPath)) {
+      return res.status(404).send('Asset not found');
+    }
+    if (safeName.endsWith('.png')) res.setHeader('Content-Type', 'image/png');
+    if (safeName.endsWith('.svg')) res.setHeader('Content-Type', 'image/svg+xml');
+    res.sendFile(fullPath);
+  });
+
+  app.get('/public/designs/:designId.svg', async (req, res) => {
+    try {
+      const doc = await designStudio.getDesignById(req.params.designId);
+      if (!doc || !doc.svgContent) return res.status(404).send('Design not found');
+      res.setHeader('Content-Type', 'image/svg+xml');
+      res.send(doc.svgContent);
+    } catch (err) {
+      res.status(500).send(err.message);
+    }
+  });
+
+  app.get('/public/media/:designId.png', async (req, res) => {
+    try {
+      const doc = await designStudio.getDesignById(req.params.designId);
+      if (doc && doc.pngBase64) {
+        const buf = Buffer.from(doc.pngBase64, 'base64');
+        res.setHeader('Content-Type', 'image/png');
+        return res.send(buf);
+      }
+      // Fallback to crisp default Antares 1080x1080 PNG so Instagram URL never 404s
+      const fallbackPath = path.resolve(process.cwd(), 'assets', 'antares-post-default.png');
+      if (fs.existsSync(fallbackPath)) {
+        res.setHeader('Content-Type', 'image/png');
+        return res.sendFile(fallbackPath);
+      }
+      res.status(404).send('Media not found');
+    } catch (err) {
+      res.status(500).send(err.message);
+    }
+  });
+
+  // ==========================================
   // CONNECTIONS & DESIGN STUDIO API (AUTH REQUIRED)
   // ==========================================
+  app.get('/api/designs', operatorHttpAuthMiddleware, async (req, res) => {
+    try {
+      const designs = await designStudio.listDesigns(20);
+      res.json({ success: true, designs });
+    } catch (err) {
+      res.status(500).json({ error: 'INTERNAL_ERROR', message: err.message });
+    }
+  });
+
+  app.post('/api/designs/:designId/png', operatorHttpAuthMiddleware, async (req, res) => {
+    try {
+      const result = await designStudio.attachPngToDesign(req.params.designId, req.body?.pngBase64);
+      res.json({ success: true, ...result });
+    } catch (err) {
+      res.status(400).json({ success: false, error: err.message });
+    }
+  });
   app.get('/api/connections', operatorHttpAuthMiddleware, (req, res) => {
     res.json({ success: true, connections: connectionsManager.getConnectionsStatus() });
   });
