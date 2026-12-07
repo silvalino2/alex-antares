@@ -251,10 +251,11 @@ function renderDashboardHtml() {
 
         <div class="card">
           <div class="card-header">
-            <div class="card-title">📼 Saved Motion Videos</div>
+            <div class="card-title">📼 Videos Alex Made Automatically</div>
             <button class="btn secondary" style="margin-top:0;" onclick="loadVideos()">Refresh</button>
           </div>
-          <div id="videos-list"><p class="hint">No videos yet. Generate your first motion ad!</p></div>
+          <p class="hint" style="margin-bottom:10px;">Alex creates these motion ads on schedule by himself. Click Play to watch or Download (.webm).</p>
+          <div id="videos-list"><p class="hint">Loading videos...</p></div>
         </div>
       </div>
     </div>
@@ -388,9 +389,9 @@ function renderDashboardHtml() {
     }
 
     async function resolveItem(id, action) {
-      await api('/api/escalations/' + id + '/' + action, { method: 'POST' });
-      toast('Item ' + action + 'd');
-      loadPending();
+      const res = await api('/api/escalations/' + id + '/' + action, { method: 'POST' });
+      toast(res.success ? ('Item ' + action + 'd & state updated!') : ('Failed: ' + (res.message || 'Unknown error')));
+      await Promise.all([loadPending(), refreshAll()]);
     }
 
     async function publishDirectPost() {
@@ -619,7 +620,7 @@ function renderDashboardHtml() {
       const paused = health.systemPaused;
       document.getElementById('hdr-status').textContent = paused ? 'PAUSED' : 'ONLINE · Phase ' + (health.phase ?? 0);
       document.getElementById('hdr-dot').className = 'dot' + (paused ? ' paused' : '');
-      await loadConnections();
+      await Promise.all([loadConnections(), loadPending(), loadVideos()]);
     }
 
     if (API_KEY) {

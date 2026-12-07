@@ -24,6 +24,7 @@ const ALLOWED_CONNECTION_KEYS = [
   'FACEBOOK_PAGE_ID',
   'FACEBOOK_PAGE_ACCESS_TOKEN',
   'INSTAGRAM_BUSINESS_ACCOUNT_ID',
+  'INSTAGRAM_ACCESS_TOKEN',
   'GEMINI_API_KEY',
   'AFRICASTALKING_USERNAME',
   'AFRICASTALKING_API_KEY',
@@ -66,12 +67,16 @@ class ConnectionsManager {
         }
       },
       social: {
-        label: 'Facebook & Instagram (Meta Graph API)',
-        connected: Boolean((env.FACEBOOK_PAGE_ID && env.FACEBOOK_PAGE_ACCESS_TOKEN)),
+        label: 'Instagram & Facebook (Meta Graph API)',
+        connected: Boolean(
+          (env.INSTAGRAM_BUSINESS_ACCOUNT_ID && (env.INSTAGRAM_ACCESS_TOKEN || env.FACEBOOK_PAGE_ACCESS_TOKEN)) ||
+          (env.FACEBOOK_PAGE_ID && env.FACEBOOK_PAGE_ACCESS_TOKEN)
+        ),
         fields: {
+          INSTAGRAM_BUSINESS_ACCOUNT_ID: { configured: Boolean(env.INSTAGRAM_BUSINESS_ACCOUNT_ID), preview: env.INSTAGRAM_BUSINESS_ACCOUNT_ID || '', secret: false },
+          INSTAGRAM_ACCESS_TOKEN: { configured: Boolean(env.INSTAGRAM_ACCESS_TOKEN), preview: maskSecret(env.INSTAGRAM_ACCESS_TOKEN), secret: true },
           FACEBOOK_PAGE_ID: { configured: Boolean(env.FACEBOOK_PAGE_ID), preview: env.FACEBOOK_PAGE_ID || '', secret: false },
-          FACEBOOK_PAGE_ACCESS_TOKEN: { configured: Boolean(env.FACEBOOK_PAGE_ACCESS_TOKEN), preview: maskSecret(env.FACEBOOK_PAGE_ACCESS_TOKEN), secret: true },
-          INSTAGRAM_BUSINESS_ACCOUNT_ID: { configured: Boolean(env.INSTAGRAM_BUSINESS_ACCOUNT_ID), preview: env.INSTAGRAM_BUSINESS_ACCOUNT_ID || '', secret: false }
+          FACEBOOK_PAGE_ACCESS_TOKEN: { configured: Boolean(env.FACEBOOK_PAGE_ACCESS_TOKEN), preview: maskSecret(env.FACEBOOK_PAGE_ACCESS_TOKEN), secret: true }
         }
       },
       llm: {
@@ -148,7 +153,12 @@ class ConnectionsManager {
     try {
       const { instagramAdapter } = require('../agents/agent1Social/platforms/instagramAdapter');
       if (process.env.INSTAGRAM_BUSINESS_ACCOUNT_ID) instagramAdapter.igUserId = process.env.INSTAGRAM_BUSINESS_ACCOUNT_ID;
-      if (process.env.FACEBOOK_PAGE_ACCESS_TOKEN) instagramAdapter.accessToken = process.env.FACEBOOK_PAGE_ACCESS_TOKEN;
+      if (process.env.INSTAGRAM_ACCESS_TOKEN) {
+        instagramAdapter.instagramToken = process.env.INSTAGRAM_ACCESS_TOKEN;
+        instagramAdapter.accessToken = process.env.INSTAGRAM_ACCESS_TOKEN;
+      } else if (process.env.FACEBOOK_PAGE_ACCESS_TOKEN) {
+        instagramAdapter.accessToken = process.env.FACEBOOK_PAGE_ACCESS_TOKEN;
+      }
     } catch (_) {}
   }
 

@@ -13,9 +13,19 @@ class InstagramAdapter extends SocialPublisher {
   constructor(options = {}) {
     super();
     this.igUserId = options.igUserId || process.env.INSTAGRAM_BUSINESS_ACCOUNT_ID || 'antares_ig_business';
-    this.accessToken = options.accessToken || process.env.FACEBOOK_PAGE_ACCESS_TOKEN || '';
+    this.instagramToken = options.instagramToken || process.env.INSTAGRAM_ACCESS_TOKEN || '';
+    this.accessToken = options.accessToken || this.instagramToken || process.env.FACEBOOK_PAGE_ACCESS_TOKEN || '';
     this.apiVersion = options.apiVersion || 'v21.0';
     this.publishedHistory = new Map();
+  }
+
+  _getGraphBaseUrl() {
+    // Use graph.instagram.com when authenticating via Instagram Login (no Facebook Page required)
+    const activeToken = this.instagramToken || process.env.INSTAGRAM_ACCESS_TOKEN || '';
+    if (activeToken && this.accessToken === activeToken) {
+      return 'https://graph.instagram.com';
+    }
+    return 'https://graph.facebook.com';
   }
 
   getCapabilities() {
@@ -73,11 +83,12 @@ class InstagramAdapter extends SocialPublisher {
       return result;
     }
 
-    // Live 2-step Container Workflow:
+    // Live 2-step Container Workflow (graph.instagram.com for Instagram Login OR graph.facebook.com):
     // Step 1: POST /{ig-user-id}/media (create media container)
     // Step 2: POST /{ig-user-id}/media_publish (publish container)
+    const graphBase = this._getGraphBaseUrl();
     try {
-      const createContainerEndpoint = `https://graph.facebook.com/${this.apiVersion}/${this.igUserId}/media`;
+      const createContainerEndpoint = `${graphBase}/${this.apiVersion}/${this.igUserId}/media`;
       const containerRes = await fetch(createContainerEndpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -97,7 +108,7 @@ class InstagramAdapter extends SocialPublisher {
       const creationId = containerData.id;
 
       // Publish the container
-      const publishEndpoint = `https://graph.facebook.com/${this.apiVersion}/${this.igUserId}/media_publish`;
+      const publishEndpoint = `${graphBase}/${this.apiVersion}/${this.igUserId}/media_publish`;
       const publishRes = await fetch(publishEndpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

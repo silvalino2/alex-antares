@@ -230,11 +230,13 @@ class EscalationEngine {
   }
 
   /**
-   * Operator resolves the escalation
+   * Operator resolves the escalation (and propagates approval/rejection to linked drafts)
    */
   async resolve(escalationId, resolutionOutcome = 'Resolved by operator') {
     const db = getDatabase();
     const col = db.collection(ESCALATIONS_COLLECTION);
+    const existing = await col.findOne({ _id: escalationId });
+    if (!existing) return false;
 
     const result = await col.updateOne(
       { _id: escalationId },
@@ -248,10 +250,36 @@ class EscalationEngine {
     );
 
     if (result.matchedCount > 0) {
+      // Propagate approval/rejection to linked content_library drafts if present
+      const isApproved = /^approved/i.test(String(resolutionOutcome || ''));
+      const isRejected = /^rejected/i.test(String(resolutionOutcome || ''));
+      const draftIds = [
+        ...(existing.metadata?.contentId ? [existing.metadata.contentId] : []),
+        ...(Array.isArray(existing.metadata?.draftIds) ? existing.metadata.draftIds : [])
+      ];
+
+      if (draftIds.length > 0 && (isApproved || isRejected)) {
+        try {
+          const { contentLibrary } = require('../../memory/contentLibrary');
+          for (const cid of draftIds) {
+            if (isApproved) {
+              await contentLibrary.approveDraft(cid, 'Victor (Escalation Approval)');
+            } else if (isRejected) {
+              await db.collection('content_library').updateOne(
+                { contentId: cid },
+                { $set: { status: 'archived', updatedAt: new Date().toISOString() } }
+              );
+            }
+          }
+        } catch (err) {
+          logger.warn('ESCALATION_DRAFT_PROPAGATION_FAILED', { escalationId, error: err.message });
+        }
+      }
+
       await recordAuditEvent({
         agent: 'agent_2_escalation',
         action: 'ESCALATION_RESOLVED',
-        output: { escalationId, resolutionOutcome }
+        output: { escalationId, resolutionOutcome, propagatedDrafts: draftIds.length }
       });
       return true;
     }

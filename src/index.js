@@ -33,22 +33,49 @@ async function bootstrap() {
     // 3. Start Persistent Mongo-Backed Job Queue
     jobQueue.start();
 
-    // 4. Seed Standing Background Jobs (Daily Digest, Daily Backup, Proactive Ideation, Eventful Day Designer)
+    // 4. Seed Standing Background Jobs (Daily Digest, Daily Backup, Proactive Ideation, Eventful Day Designer, Autonomous Video Studio)
     const { dailyDigest } = require('./audit/dailyDigest');
     const { contentBatchPlanner } = require('./agents/agent1Social/contentBatchPlanner');
     const { designStudio } = require('./agents/agent1Social/designStudio');
+    const { videoStudio } = require('./agents/agent1Social/videoStudio');
 
     jobQueue.registerHandler('PROACTIVE_CONTENT_IDEATION', async () => {
-      await contentBatchPlanner.brainstormContentIdeas({ count: 3, targetPlatform: 'facebook' });
+      await contentBatchPlanner.brainstormContentIdeas({ count: 3, targetPlatform: 'instagram' });
       const nextIdeation = new Date(Date.now() + 48 * 3600 * 1000);
       await jobQueue.enqueue('PROACTIVE_CONTENT_IDEATION', {}, { runAt: nextIdeation });
     });
 
     jobQueue.registerHandler('CHECK_EVENTFUL_DAYS', async () => {
-      await designStudio.runEventfulDayCheck({ date: new Date(), platform: 'facebook' });
+      await designStudio.runEventfulDayCheck({ date: new Date(), platform: 'instagram' });
       const nextCheck = new Date(Date.now() + 24 * 3600 * 1000);
       await jobQueue.enqueue('CHECK_EVENTFUL_DAYS', {}, { runAt: nextCheck });
     });
+
+    const AUTO_VIDEO_TOPICS = [
+      '24/7 Hospitality Booking Recovery',
+      'Stop Paying 20% OTA Commissions',
+      'Free Your Front Desk Team'
+    ];
+    jobQueue.registerHandler('AUTO_MOTION_VIDEO_CREATION', async (payload = {}) => {
+      const idx = (payload.topicIndex || 0) % AUTO_VIDEO_TOPICS.length;
+      await videoStudio.createMotionVideo({
+        topic: AUTO_VIDEO_TOPICS[idx],
+        aspect: '9:16',
+        platform: 'instagram'
+      });
+      const nextVideo = new Date(Date.now() + 48 * 3600 * 1000);
+      await jobQueue.enqueue('AUTO_MOTION_VIDEO_CREATION', { topicIndex: idx + 1 }, { runAt: nextVideo });
+    });
+
+    // Ensure at least 1 autonomous video exists on the dashboard right after startup
+    const existingVideos = await videoStudio.listVideos(1);
+    if (existingVideos.length === 0) {
+      await videoStudio.createMotionVideo({
+        topic: AUTO_VIDEO_TOPICS[0],
+        aspect: '9:16',
+        platform: 'instagram'
+      });
+    }
 
     const nextDigest = dailyDigest.calculateNext8AmLagos();
     await jobQueue.enqueue('DAILY_DIGEST_TRIGGER', {}, { runAt: nextDigest });
@@ -56,6 +83,7 @@ async function bootstrap() {
     await jobQueue.enqueue('DAILY_DATABASE_BACKUP', {}, { runAt: nextBackup });
     await jobQueue.enqueue('PROACTIVE_CONTENT_IDEATION', {}, { runAt: new Date(Date.now() + 6 * 3600 * 1000) });
     await jobQueue.enqueue('CHECK_EVENTFUL_DAYS', {}, { runAt: new Date(Date.now() + 60 * 1000) });
+    await jobQueue.enqueue('AUTO_MOTION_VIDEO_CREATION', { topicIndex: 1 }, { runAt: new Date(Date.now() + 24 * 3600 * 1000) });
 
     // 5. Start HTTP Server
     const app = createServer();

@@ -130,4 +130,49 @@ describe('Physical Web Dashboard & Runtime Connections', () => {
     const listData = await listRes.json();
     assert.ok(listData.videos.some(v => v.videoId === created.video.videoId));
   });
+
+  test('Approving an escalation propagates approval to linked content draft and supports Instagram-only connection', async () => {
+    const { contentLibrary } = require('../src/memory/contentLibrary');
+    const { escalationEngine } = require('../src/agents/agent2Escalation/escalationEngine');
+    const { getDatabase } = require('../src/database/connection');
+
+    // 1. Create a draft + linked escalation and approve via HTTP endpoint
+    const draft = await contentLibrary.addDraft({
+      platform: 'instagram',
+      topic: 'Approval Propagation Test',
+      bodyText: '24/7 automated guest care on WhatsApp.'
+    });
+    const esc = await escalationEngine.createEscalation({
+      title: 'Approve Draft',
+      summary: 'Test draft approval propagation',
+      neededAction: 'Approve',
+      urgency: 'medium',
+      metadata: { contentId: draft.contentId }
+    });
+
+    const appRes = await fetch(`${baseUrl}/api/escalations/${esc._id}/approve`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer test_dashboard_secret_key_123' }
+    });
+    assert.equal(appRes.status, 200);
+
+    const db = getDatabase();
+    const updatedDraft = await db.collection('content_library').findOne({ contentId: draft.contentId });
+    assert.equal(updatedDraft.status, 'approved');
+
+    // 2. Instagram-only connection works without Facebook Page ID
+    const connRes = await fetch(`${baseUrl}/api/connections`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer test_dashboard_secret_key_123'
+      },
+      body: JSON.stringify({
+        INSTAGRAM_BUSINESS_ACCOUNT_ID: 'ig_only_998877',
+        INSTAGRAM_ACCESS_TOKEN: 'IGAA_only_token_1234'
+      })
+    });
+    const connData = await connRes.json();
+    assert.equal(connData.status.social.connected, true);
+  });
 });
