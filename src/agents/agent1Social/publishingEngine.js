@@ -40,7 +40,7 @@ class PublishingEngine {
    * @param {string} [platform='facebook']
    * @returns {Promise<{ published: boolean, reason?: string, post?: Object }>}
    */
-  async publishNextApprovedPost(platform = 'facebook') {
+  async publishNextApprovedPost(platform = 'facebook', targetContentId = null) {
     const normPlatform = platform.toLowerCase();
 
     // 1. Check Global and Platform Kill Switches
@@ -61,8 +61,14 @@ class PublishingEngine {
       return { published: false, reason: 'UNSUPPORTED_PLATFORM' };
     }
 
-    // 3. Pull Next Approved Item from content_library
-    const item = await contentLibrary.getNextApprovedItem(normPlatform);
+    // 3. Pull Next Approved Item (or specific targetContentId) from content_library
+    let item = null;
+    if (targetContentId) {
+      const { getDatabase } = require('../../database/connection');
+      item = await getDatabase().collection('content_library').findOne({ contentId: targetContentId });
+    } else {
+      item = await contentLibrary.getNextApprovedItem(normPlatform);
+    }
     if (!item) {
       logger.info('NO_APPROVED_CONTENT_READY_TO_PUBLISH', { platform: normPlatform });
       return { published: false, reason: 'NO_APPROVED_CONTENT' };
@@ -92,7 +98,8 @@ class PublishingEngine {
     try {
       const publishResult = await publisher.publishPost({
         contentId: item.contentId,
-        text: textValidation.sanitizedText
+        text: textValidation.sanitizedText,
+        mediaUrl: item.mediaUrl || undefined
       });
 
       // 8. Mark Content as Published in content_library

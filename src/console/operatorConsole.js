@@ -498,7 +498,7 @@ class OperatorConsole {
     });
 
     await contentLibrary.approveDraft(draft.contentId, 'Victor (Direct /post command)');
-    const publishResult = await publishingEngine.publishNextApprovedPost(platform);
+    const publishResult = await publishingEngine.publishNextApprovedPost(platform, draft.contentId);
 
     if (publishResult.published) {
       return {

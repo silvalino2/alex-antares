@@ -40,6 +40,19 @@ function maskSecret(val) {
   return `${'•'.repeat(Math.min(12, trimmed.length - 4))}${trimmed.slice(-4)}`;
 }
 
+function sanitizeConnectionValue(key, val) {
+  let clean = String(val || '').trim();
+  // Strip accidental surrounding quotes
+  if ((clean.startsWith('"') && clean.endsWith('"')) || (clean.startsWith("'") && clean.endsWith("'"))) {
+    clean = clean.slice(1, -1).trim();
+  }
+  // For API tokens/keys, strip "Bearer " prefix and any accidental spaces/newlines
+  if (key.includes('TOKEN') || key.includes('KEY') || key.includes('SECRET')) {
+    clean = clean.replace(/^Bearer\s+/i, '').replace(/\s+/g, '');
+  }
+  return clean;
+}
+
 class ConnectionsManager {
   /**
    * Returns masked connection status for every integration (safe to render in browser)
@@ -104,8 +117,9 @@ class ConnectionsManager {
   _applyToRuntime(updates) {
     for (const [key, val] of Object.entries(updates)) {
       if (!ALLOWED_CONNECTION_KEYS.includes(key)) continue;
-      if (val === undefined || val === null || String(val).trim() === '') continue;
-      process.env[key] = String(val).trim();
+      const clean = sanitizeConnectionValue(key, val);
+      if (!clean) continue;
+      process.env[key] = clean;
     }
 
     // Sync config object
@@ -168,8 +182,9 @@ class ConnectionsManager {
   async updateConnections(payload = {}) {
     const validUpdates = {};
     for (const key of ALLOWED_CONNECTION_KEYS) {
-      if (typeof payload[key] === 'string' && payload[key].trim() !== '') {
-        validUpdates[key] = payload[key].trim();
+      if (typeof payload[key] === 'string') {
+        const clean = sanitizeConnectionValue(key, payload[key]);
+        if (clean !== '') validUpdates[key] = clean;
       }
     }
 

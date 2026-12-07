@@ -195,9 +195,11 @@ function renderDashboardHtml() {
           <div class="card-title" style="margin-bottom:10px;">📢 Direct Social Post</div>
           <label>Platform</label>
           <select id="post-platform">
-            <option value="facebook">Facebook Page</option>
             <option value="instagram">Instagram Business</option>
+            <option value="facebook">Facebook Page</option>
           </select>
+          <label>Public Image URL (required for Instagram JPEG/PNG)</label>
+          <input type="text" id="post-media-url" placeholder="https://example.com/your-image.jpg" />
           <label>Post Copy (word "AI" is automatically filtered)</label>
           <textarea id="post-text" rows="4" placeholder="Write your post..."></textarea>
           <button class="btn" onclick="publishDirectPost()">Publish Now</button>
@@ -397,12 +399,16 @@ function renderDashboardHtml() {
     async function publishDirectPost() {
       const platform = document.getElementById('post-platform').value;
       const text = document.getElementById('post-text').value.trim();
+      const mediaUrl = document.getElementById('post-media-url').value.trim();
       if (!text) return toast('Enter post text first');
-      const res = await api('/api/console/command', { method: 'POST', body: JSON.stringify({ command: '/post ' + platform + ': ' + text }) });
+      const res = await api('/api/social/post', {
+        method: 'POST',
+        body: JSON.stringify({ platform, text, mediaUrl })
+      });
       const out = document.getElementById('post-output');
       out.style.display = 'block';
-      out.textContent = res.reply;
-      toast(res.success ? 'Post processed!' : 'Post failed');
+      out.textContent = res.reply || res.error || JSON.stringify(res);
+      toast(res.success ? 'Post published!' : 'Publish returned an error — see output');
     }
 
     async function brainstormIdeas() {

@@ -20,9 +20,9 @@ class InstagramAdapter extends SocialPublisher {
   }
 
   _getGraphBaseUrl() {
-    // Use graph.instagram.com when authenticating via Instagram Login (no Facebook Page required)
-    const activeToken = this.instagramToken || process.env.INSTAGRAM_ACCESS_TOKEN || '';
-    if (activeToken && this.accessToken === activeToken) {
+    // Use graph.instagram.com when authenticating via Instagram Login (IG... token or INSTAGRAM_ACCESS_TOKEN)
+    const token = String(this.accessToken || '').trim();
+    if (/^IG/i.test(token) || (this.instagramToken && token === this.instagramToken)) {
       return 'https://graph.instagram.com';
     }
     return 'https://graph.facebook.com';
@@ -86,6 +86,10 @@ class InstagramAdapter extends SocialPublisher {
     // Live 2-step Container Workflow (graph.instagram.com for Instagram Login OR graph.facebook.com):
     // Step 1: POST /{ig-user-id}/media (create media container)
     // Step 2: POST /{ig-user-id}/media_publish (publish container)
+    if (!mediaUrl) {
+      throw new Error('INSTAGRAM_MEDIA_REQUIRED: Instagram requires a public image URL (JPEG/PNG) to publish a post.');
+    }
+
     const graphBase = this._getGraphBaseUrl();
     try {
       const createContainerEndpoint = `${graphBase}/${this.apiVersion}/${this.igUserId}/media`;
@@ -155,7 +159,7 @@ class InstagramAdapter extends SocialPublisher {
       };
     }
 
-    const endpoint = `https://graph.facebook.com/${this.apiVersion}/${commentId}/replies`;
+    const endpoint = `${this._getGraphBaseUrl()}/${this.apiVersion}/${commentId}/replies`;
     const response = await fetch(endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

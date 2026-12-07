@@ -174,5 +174,35 @@ describe('Physical Web Dashboard & Runtime Connections', () => {
     });
     const connData = await connRes.json();
     assert.equal(connData.status.social.connected, true);
+
+    // 3. Token sanitization strips quotes/Bearer/whitespace and /api/social/post works
+    const dirtyRes = await fetch(`${baseUrl}/api/connections`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer test_dashboard_secret_key_123'
+      },
+      body: JSON.stringify({
+        INSTAGRAM_ACCESS_TOKEN: ' "Bearer IGAA_clean_token_5555\n" '
+      })
+    });
+    const dirtyData = await dirtyRes.json();
+    assert.equal(dirtyData.status.social.fields.INSTAGRAM_ACCESS_TOKEN.preview.endsWith('5555'), true);
+
+    const postRes = await fetch(`${baseUrl}/api/social/post`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer test_dashboard_secret_key_123'
+      },
+      body: JSON.stringify({
+        platform: 'instagram',
+        text: '24/7 automated hospitality guest care.',
+        mediaUrl: 'https://example.com/antares.jpg'
+      })
+    });
+    assert.equal(postRes.status, 200);
+    const postData = await postRes.json();
+    assert.equal(postData.success, true);
   });
 });

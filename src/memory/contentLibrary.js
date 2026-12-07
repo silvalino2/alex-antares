@@ -22,7 +22,7 @@ class ContentLibrary {
   /**
    * Adds a drafted post to the content library
    */
-  async addDraft({ platform, topic, hook, bodyText, callToAction, proofRef, scheduledFor, mediaAssetPath, designId }) {
+  async addDraft({ platform, topic, hook, bodyText, callToAction, proofRef, scheduledFor, mediaAssetPath, mediaUrl, designId }) {
     if (!platform || !bodyText) {
       throw new Error('platform and bodyText are required to create a content library item');
     }
@@ -51,6 +51,7 @@ class ContentLibrary {
       callToAction: callToAction || 'DM Victor or comment for details.',
       proofRef: proofRef || null,
       mediaAssetPath: mediaAssetPath || null,
+      mediaUrl: mediaUrl || null,
       designId: designId || null,
       status: 'draft', // 'draft' | 'approved' | 'published' | 'archived'
       scheduledFor: scheduledFor || null,

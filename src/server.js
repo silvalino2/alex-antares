@@ -113,6 +113,38 @@ function createServer() {
     }
   });
 
+  app.post('/api/social/post', operatorHttpAuthMiddleware, async (req, res) => {
+    try {
+      const platform = (req.body?.platform || 'instagram').toLowerCase();
+      const text = (req.body?.text || '').trim();
+      const mediaUrl = (req.body?.mediaUrl || '').trim() || null;
+      if (!text) {
+        return res.status(400).json({ success: false, error: 'Post text is required' });
+      }
+      const { contentLibrary } = require('./memory/contentLibrary');
+      const { publishingEngine } = require('./agents/agent1Social/publishingEngine');
+      const draft = await contentLibrary.addDraft({
+        platform,
+        topic: 'Dashboard Direct Post',
+        hook: text.substring(0, 60),
+        bodyText: text,
+        mediaUrl
+      });
+      await contentLibrary.approveDraft(draft.contentId, 'Victor (Dashboard)');
+      const publishResult = await publishingEngine.publishNextApprovedPost(platform, draft.contentId);
+      res.json({
+        success: publishResult.published,
+        draftId: draft.contentId,
+        publishResult,
+        reply: publishResult.published
+          ? `Published to ${platform.toUpperCase()}! Post ID: ${publishResult.post?.postId}`
+          : `Saved & approved draft ${draft.contentId}, but publishing returned: ${publishResult.reason}`
+      });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
   // ==========================================
   // HEALTH & STATUS ENDPOINT (COMPREHENSIVE MONITORING)
   // ==========================================

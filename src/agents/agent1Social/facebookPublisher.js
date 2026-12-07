@@ -97,6 +97,9 @@ class FacebookPublisher extends SocialPublisher {
     }
 
     // Live Meta Graph API Call
+    if (/^IG/i.test(String(this.pageAccessToken || '').trim())) {
+      throw new Error('WRONG_PLATFORM_TOKEN: You entered an Instagram Login token (IG...), which cannot post to a Facebook Page. Switch platform to Instagram.');
+    }
     const endpoint = `https://graph.facebook.com/${this.apiVersion}/${this.pageId}/feed`;
     const payload = {
       message: text,
