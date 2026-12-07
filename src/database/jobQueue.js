@@ -15,6 +15,7 @@ class JobQueue {
     this.timer = null;
     this.handlers = new Map();
     this.isRunning = false;
+    this.isProcessing = false;
   }
 
   /**
@@ -50,10 +51,51 @@ class JobQueue {
   }
 
   /**
+   * Enqueue only if no pending/processing job of this type exists (prevents duplicate
+   * standing jobs piling up on every restart).
+   */
+  async enqueueUnique(jobType, payload, options = {}) {
+    const col = getDatabase().collection(JOBS_COLLECTION);
+    const pending = await (await col.find({ jobType, status: 'pending' })).toArray();
+    if (pending.length > 0) return null;
+    const processing = await (await col.find({ jobType, status: 'processing' })).toArray();
+    const live = processing.filter(j => !j.lockedUntil || new Date(j.lockedUntil) > new Date());
+    if (live.length > 0) return null;
+    return this.enqueue(jobType, payload, options);
+  }
+
+  /**
+   * Jobs stuck in 'processing' after a crash/restart never ran to completion: release them.
+   */
+  async recoverStaleJobs() {
+    const col = getDatabase().collection(JOBS_COLLECTION);
+    const stuck = await (await col.find({ status: 'processing' })).toArray();
+    const now = Date.now();
+    let recovered = 0;
+    for (const job of stuck) {
+      if (!job.lockedUntil || new Date(job.lockedUntil).getTime() < now) {
+        await col.updateOne({ _id: job._id }, { $set: { status: 'pending', lockedUntil: null } });
+        recovered++;
+      }
+    }
+    if (recovered > 0) logger.warn('JOB_QUEUE_STALE_JOBS_RECOVERED', { recovered });
+    return recovered;
+  }
+
+  /**
    * Process pending eligible jobs
    */
   async processNext() {
-    if (!this.isRunning) return;
+    if (!this.isRunning || this.isProcessing) return;
+    this.isProcessing = true;
+    try {
+      await this._processNextInner();
+    } finally {
+      this.isProcessing = false;
+    }
+  }
+
+  async _processNextInner() {
     const db = getDatabase();
     const col = db.collection(JOBS_COLLECTION);
     const nowIso = new Date().toISOString();
@@ -71,11 +113,12 @@ class JobQueue {
           continue;
         }
 
-        // Lock job
-        await col.updateOne(
-          { _id: job._id },
-          { $set: { status: 'processing', lockedUntil: new Date(Date.now() + 60000).toISOString() } }
+        // Lock job (claim only if still pending)
+        const claim = await col.updateOne(
+          { _id: job._id, status: 'pending' },
+          { $set: { status: 'processing', lockedUntil: new Date(Date.now() + 5 * 60000).toISOString() } }
         );
+        if (!claim.matchedCount) continue;
 
         try {
           await handler(job.payload, job);
@@ -111,6 +154,7 @@ class JobQueue {
   start() {
     if (this.isRunning) return;
     this.isRunning = true;
+    this.recoverStaleJobs().catch(err => logger.error('JOB_RECOVERY_FAILED', { error: err.message }));
     this.timer = setInterval(() => this.processNext(), this.pollIntervalMs);
     logger.info('JOB_QUEUE_STARTED', { pollIntervalMs: this.pollIntervalMs });
   }

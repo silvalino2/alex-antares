@@ -12,7 +12,7 @@ const { recordAuditEvent } = require('../../database/auditLog');
 class FacebookPublisher extends SocialPublisher {
   constructor(options = {}) {
     super();
-    this.pageId = options.pageId || process.env.FACEBOOK_PAGE_ID || 'antares_hospitality_page';
+    this.pageId = options.pageId || process.env.FACEBOOK_PAGE_ID || '';
     this.pageAccessToken = options.pageAccessToken || process.env.FACEBOOK_PAGE_ACCESS_TOKEN || '';
     this.apiVersion = options.apiVersion || 'v21.0';
 
@@ -62,7 +62,7 @@ class FacebookPublisher extends SocialPublisher {
     }
 
     // In test environment or when Page Access Token is not configured
-    if (!this.pageAccessToken || config.env === 'test') {
+    if (!this.pageAccessToken || !this.pageId || config.env === 'test') {
       const simulatedPostId = `fb_post_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
       const simulatedPostUrl = `https://www.facebook.com/${this.pageId}/posts/${simulatedPostId}`;
       const publishedAt = new Date().toISOString();
@@ -100,13 +100,13 @@ class FacebookPublisher extends SocialPublisher {
     if (/^IG/i.test(String(this.pageAccessToken || '').trim())) {
       throw new Error('WRONG_PLATFORM_TOKEN: You entered an Instagram Login token (IG...), which cannot post to a Facebook Page. Switch platform to Instagram.');
     }
-    const endpoint = `https://graph.facebook.com/${this.apiVersion}/${this.pageId}/feed`;
-    const payload = {
-      message: text,
-      access_token: this.pageAccessToken
-    };
+    const hasPhoto = Boolean(mediaUrl) && /^https:\/\//i.test(mediaUrl) && !/localhost|127\.0\.0\.1/i.test(mediaUrl);
+    const endpoint = `https://graph.facebook.com/${this.apiVersion}/${this.pageId}/${hasPhoto ? 'photos' : 'feed'}`;
+    const payload = hasPhoto
+      ? { caption: text, url: mediaUrl, access_token: this.pageAccessToken }
+      : { message: text, access_token: this.pageAccessToken };
 
-    if (linkUrl) {
+    if (linkUrl && !hasPhoto) {
       payload.link = linkUrl;
     }
 
@@ -126,7 +126,7 @@ class FacebookPublisher extends SocialPublisher {
         throw new Error(`FACEBOOK_API_ERROR: ${errorMsg}`);
       }
 
-      const postId = data.id;
+      const postId = data.post_id || data.id;
       const postUrl = `https://www.facebook.com/${postId}`;
       const publishedAt = new Date().toISOString();
 

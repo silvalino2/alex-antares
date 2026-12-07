@@ -15,6 +15,7 @@ const { proofRegistry } = require('../../memory/proofRegistry');
 const { recordAuditEvent } = require('../../database/auditLog');
 const { logger } = require('../../utils/logger');
 const { AUTONOMY_LEVELS } = require('../../config/constants');
+const { config } = require('../../config');
 
 class PublishingEngine {
   constructor() {
@@ -74,6 +75,20 @@ class PublishingEngine {
       return { published: false, reason: 'NO_APPROVED_CONTENT' };
     }
 
+    // 3b. Instagram cannot publish text-only: fall back to the default public brand image
+    if (normPlatform === 'instagram' && !item.mediaUrl) {
+      const base = String(config.appBaseUrl || '').replace(/\/+$/, '');
+      // Warn if APP_BASE_URL not set to a public domain
+      if (!base || /^https?:\/\/(localhost|127\.0\.0\.1)/.test(base)) {
+        logger.warn('INSTAGRAM_MEDIA_URL_LOCALHOST', {
+          contentId: item.contentId,
+          appBaseUrl: config.appBaseUrl,
+          message: 'Set APP_BASE_URL to a public domain (e.g., https://your-app.com) for Instagram posts to work. Localhost cannot serve public media.'
+        });
+      }
+      item.mediaUrl = `${base}/public/assets/antares-post-default.png`;
+    }
+
     // 4. Autonomy Check: In Level 0, post must be explicitly marked 'approved' by Victor
     if (item.status !== 'approved') {
       logger.warn('PUBLISH_ABORTED_ITEM_NOT_APPROVED', { contentId: item.contentId, status: item.status });
@@ -101,6 +116,15 @@ class PublishingEngine {
         text: textValidation.sanitizedText,
         mediaUrl: item.mediaUrl || undefined
       });
+
+      // 7b. A simulated send is NOT a post. Never mark it published outside tests.
+      if (publishResult.simulated && !(config.allowSimulatedPublish || process.env.NODE_ENV === 'test' || process.env.ALLOW_SIMULATED_PUBLISH === 'true')) {
+        logger.error('PUBLISH_SIMULATED_NO_LIVE_TOKEN', { contentId: item.contentId, platform: normPlatform });
+        return {
+          published: false,
+          reason: `NO_LIVE_CREDENTIALS_FOR_${normPlatform.toUpperCase()}: token/ID missing, nothing was posted`
+        };
+      }
 
       // 8. Mark Content as Published in content_library
       await contentLibrary.markPublished(item.contentId, {
@@ -146,6 +170,56 @@ class PublishingEngine {
     }
   }
 }
+
+/**
+ * Publishes every approved item that is due (scheduledFor empty or in the past).
+ * Skips items that have failed multiple times in the past hour to prevent stalling.
+ */
+PublishingEngine.prototype.publishDueApprovedPosts = async function publishDueApprovedPosts({ maxPerRun = 2 } = {}) {
+  const { getDatabase } = require('../../database/connection');
+  const approved = await (await getDatabase().collection('content_library').find({ status: 'approved' })).toArray();
+  const now = Date.now();
+  const oneHourAgo = new Date(now - 60 * 60 * 1000).toISOString();
+
+  const due = approved
+    .filter(i => {
+      // Skip if due time not reached
+      if (i.scheduledFor && new Date(i.scheduledFor).getTime() > now) return false;
+      // Skip if failed 3+ times in the past hour (allow retry later)
+      const recentAttempts = (i.publishAttempts || [])
+        .filter(att => att.timestamp >= oneHourAgo && !att.success).length;
+      return recentAttempts < 3;
+    })
+    .sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt))
+    .slice(0, maxPerRun);
+
+  const results = [];
+  for (const item of due) {
+    const res = await this.publishNextApprovedPost(item.platform, item.contentId);
+    results.push({ contentId: item.contentId, platform: item.platform, published: res.published, reason: res.reason || null });
+
+    // Record attempt for retry logic
+    const attempt = {
+      timestamp: new Date().toISOString(),
+      success: res.published,
+      reason: res.reason || null
+    };
+    await getDatabase().collection('content_library').updateOne(
+      { contentId: item.contentId },
+      {
+        $push: {
+          publishAttempts: { $each: [attempt], $slice: -10 } // Keep last 10 attempts
+        },
+        $set: {
+          lastPublishError: res.published ? null : (res.reason || 'UNKNOWN'),
+          lastPublishAttemptAt: new Date().toISOString()
+        }
+      }
+    );
+  }
+  if (results.length) logger.info('PUBLISH_SWEEP_DONE', { results });
+  return results;
+};
 
 const publishingEngine = new PublishingEngine();
 

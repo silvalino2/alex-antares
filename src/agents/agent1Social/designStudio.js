@@ -302,7 +302,7 @@ class DesignStudio {
     const publicPngUrl = `${baseUrl}/public/media/${designId}.png`;
     const defaultFallbackPngUrl = `${baseUrl}/public/assets/antares-post-default.png`;
 
-    // Hand off to Social Media Manager's content_library
+    // Hand off to Social Media Manager's content_library with its own public PNG link
     const draft = await contentLibrary.addDraft({
       platform,
       topic: `Design: ${eventName || safeHeadline}`,
@@ -310,7 +310,7 @@ class DesignStudio {
       bodyText: safeCaption,
       callToAction: 'DM Victor for system specs.',
       mediaAssetPath: filePath,
-      mediaUrl: defaultFallbackPngUrl,
+      mediaUrl: publicPngUrl,
       designId
     });
 

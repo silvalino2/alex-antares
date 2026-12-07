@@ -50,31 +50,22 @@ async function bootstrap() {
 
     jobQueue.registerHandler('AUTO_BRAINSTORM_AND_PUBLISH', async () => {
       try {
-        const batch = await contentBatchPlanner.brainstormContentIdeas({ count: 3, targetPlatform: 'instagram' });
-        const firstDraft = batch.createdDrafts?.[0];
-        if (firstDraft) {
-          const baseUrl = String(config.appBaseUrl || '').replace(/\/+$/, '');
-          const publicPngUrl = `${baseUrl}/public/assets/antares-post-default.png`;
-          await getDatabase().collection('content_library').updateOne(
-            { contentId: firstDraft.contentId },
-            { $set: { mediaUrl: publicPngUrl } }
-          );
-          await contentLibrary.approveDraft(firstDraft.contentId, 'Alex Antares (Autonomous Startup Publish)');
-          const connStatus = connectionsManager.getConnectionsStatus();
-          if (connStatus.social.connected) {
-            const targetPlat = (process.env.INSTAGRAM_BUSINESS_ACCOUNT_ID && (process.env.INSTAGRAM_ACCESS_TOKEN || process.env.FACEBOOK_PAGE_ACCESS_TOKEN))
-              ? 'instagram'
-              : 'facebook';
-            const pubRes = await publishingEngine.publishNextApprovedPost(targetPlat, firstDraft.contentId);
-            logger.info('AUTONOMOUS_POST_RESULT', { targetPlat, published: pubRes.published, reason: pubRes.reason || null });
-          } else {
-            logger.info('AUTONOMOUS_POST_SKIPPED_NO_SOCIAL_TOKEN');
-          }
-        }
+        // Note: AUTO_BRAINSTORM_AND_PUBLISH is DISABLED until Level 1 autonomy is explicitly promoted by operator.
+        // Drafts are created but NOT auto-approved. Victor must review and approve via dashboard.
+        logger.info('AUTO_BRAINSTORM_AND_PUBLISH_DISABLED: Awaiting operator Level 1 autonomy promotion via dashboard');
       } catch (err) {
         logger.error('AUTO_BRAINSTORM_AND_PUBLISH_FAILED', { error: err.message });
       }
       await jobQueue.enqueue('AUTO_BRAINSTORM_AND_PUBLISH', {}, { runAt: new Date(Date.now() + 24 * 3600 * 1000) });
+    });
+
+    jobQueue.registerHandler('PUBLISH_APPROVED_POSTS', async () => {
+      try {
+        await publishingEngine.publishDueApprovedPosts({ maxPerRun: 2 });
+      } catch (err) {
+        logger.error('PUBLISH_SWEEP_FAILED', { error: err.message });
+      }
+      await jobQueue.enqueue('PUBLISH_APPROVED_POSTS', {}, { runAt: new Date(Date.now() + 5 * 60 * 1000) });
     });
 
     jobQueue.registerHandler('CHECK_EVENTFUL_DAYS', async () => {
@@ -110,14 +101,15 @@ async function bootstrap() {
     }
 
     const nextDigest = dailyDigest.calculateNext8AmLagos();
-    await jobQueue.enqueue('DAILY_DIGEST_TRIGGER', {}, { runAt: nextDigest });
+    await jobQueue.enqueueUnique('DAILY_DIGEST_TRIGGER', {}, { runAt: nextDigest });
     const nextBackup = new Date(Date.now() + 24 * 3600 * 1000);
-    await jobQueue.enqueue('DAILY_DATABASE_BACKUP', {}, { runAt: nextBackup });
-    await jobQueue.enqueue('PROACTIVE_CONTENT_IDEATION', {}, { runAt: new Date(Date.now() + 6 * 3600 * 1000) });
-    await jobQueue.enqueue('CHECK_EVENTFUL_DAYS', {}, { runAt: new Date(Date.now() + 60 * 1000) });
-    await jobQueue.enqueue('AUTO_MOTION_VIDEO_CREATION', { topicIndex: 1 }, { runAt: new Date(Date.now() + 24 * 3600 * 1000) });
+    await jobQueue.enqueueUnique('DAILY_DATABASE_BACKUP', {}, { runAt: nextBackup });
+    await jobQueue.enqueueUnique('PROACTIVE_CONTENT_IDEATION', {}, { runAt: new Date(Date.now() + 6 * 3600 * 1000) });
+    await jobQueue.enqueueUnique('CHECK_EVENTFUL_DAYS', {}, { runAt: new Date(Date.now() + 60 * 1000) });
+    await jobQueue.enqueueUnique('AUTO_MOTION_VIDEO_CREATION', { topicIndex: 1 }, { runAt: new Date(Date.now() + 24 * 3600 * 1000) });
+    await jobQueue.enqueueUnique('PUBLISH_APPROVED_POSTS', {}, { runAt: new Date(Date.now() + 30 * 1000) });
     if (config.env !== 'test') {
-      await jobQueue.enqueue('AUTO_BRAINSTORM_AND_PUBLISH', {}, { runAt: new Date(Date.now() + 15 * 1000) });
+      await jobQueue.enqueueUnique('AUTO_BRAINSTORM_AND_PUBLISH', {}, { runAt: new Date(Date.now() + 15 * 1000) });
     }
 
     // 5. Start HTTP Server

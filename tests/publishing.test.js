@@ -154,3 +154,21 @@ describe('Step 4: Agent 1 Publishing Engine (First Platform: Facebook / Meta Gra
     });
   });
 });
+
+// --- Regression: approved drafts must actually get published by the sweep ---
+const { test: sweepTest } = require('node:test');
+const assertSweep = require('node:assert/strict');
+sweepTest('publishDueApprovedPosts publishes approved, due items and skips future ones', async () => {
+  const { resetInMemoryDatabase } = require('../src/database/connection');
+  const { contentLibrary } = require('../src/memory/contentLibrary');
+  const { publishingEngine } = require('../src/agents/agent1Social/publishingEngine');
+  resetInMemoryDatabase();
+  const due = await contentLibrary.addDraft({ platform: 'facebook', bodyText: 'Due post body', scheduledFor: new Date(Date.now() - 1000).toISOString() });
+  const future = await contentLibrary.addDraft({ platform: 'facebook', bodyText: 'Future post body', scheduledFor: new Date(Date.now() + 3600e3).toISOString() });
+  await contentLibrary.approveDraft(due.contentId);
+  await contentLibrary.approveDraft(future.contentId);
+  const results = await publishingEngine.publishDueApprovedPosts({ maxPerRun: 5 });
+  assertSweep.equal(results.length, 1);
+  assertSweep.equal(results[0].contentId, due.contentId);
+  assertSweep.equal(results[0].published, true);
+});

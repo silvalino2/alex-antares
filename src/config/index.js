@@ -27,7 +27,11 @@ const config = {
   env: process.env.NODE_ENV || 'development',
   port: parseNumber(process.env.PORT, 3000),
   appBaseUrl: process.env.APP_BASE_URL ||
+    (process.env.RENDER_EXTERNAL_URL ? process.env.RENDER_EXTERNAL_URL : '') ||
     (process.env.RAILWAY_PUBLIC_DOMAIN ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}` : 'http://localhost:3000'),
+
+  // If false (default outside tests), a post with no live token is NOT marked published.
+  allowSimulatedPublish: process.env.NODE_ENV === 'test' || parseBoolean(process.env.ALLOW_SIMULATED_PUBLISH, false),
 
   // OPERATOR SETTINGS
   operator: {
