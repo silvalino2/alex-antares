@@ -1,0 +1,438 @@
+diff --git a/package.json b/package.json
+index 38ff193..f3db650 100644
+--- a/package.json
++++ b/package.json
+@@ -6,7 +6,7 @@
+   "scripts": {
+     "start": "node src/index.js",
+     "dev": "node --watch src/index.js",
+-    "test": "node --test tests/**/*.test.js"
++    "test": "NODE_ENV=test node --test tests/**/*.test.js"
+   },
+   "keywords": [
+     "multi-agent",
+diff --git a/src/agents/agent1Social/facebookPublisher.js b/src/agents/agent1Social/facebookPublisher.js
+index 2325597..84e80d0 100644
+--- a/src/agents/agent1Social/facebookPublisher.js
++++ b/src/agents/agent1Social/facebookPublisher.js
+@@ -12,7 +12,7 @@ const { recordAuditEvent } = require('../../database/auditLog');
+ class FacebookPublisher extends SocialPublisher {
+   constructor(options = {}) {
+     super();
+-    this.pageId = options.pageId || process.env.FACEBOOK_PAGE_ID || 'antares_hospitality_page';
++    this.pageId = options.pageId || process.env.FACEBOOK_PAGE_ID || '';
+     this.pageAccessToken = options.pageAccessToken || process.env.FACEBOOK_PAGE_ACCESS_TOKEN || '';
+     this.apiVersion = options.apiVersion || 'v21.0';
+ 
+@@ -62,7 +62,7 @@ class FacebookPublisher extends SocialPublisher {
+     }
+ 
+     // In test environment or when Page Access Token is not configured
+-    if (!this.pageAccessToken || config.env === 'test') {
++    if (!this.pageAccessToken || !this.pageId || config.env === 'test') {
+       const simulatedPostId = `fb_post_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+       const simulatedPostUrl = `https://www.facebook.com/${this.pageId}/posts/${simulatedPostId}`;
+       const publishedAt = new Date().toISOString();
+@@ -100,13 +100,13 @@ class FacebookPublisher extends SocialPublisher {
+     if (/^IG/i.test(String(this.pageAccessToken || '').trim())) {
+       throw new Error('WRONG_PLATFORM_TOKEN: You entered an Instagram Login token (IG...), which cannot post to a Facebook Page. Switch platform to Instagram.');
+     }
+-    const endpoint = `https://graph.facebook.com/${this.apiVersion}/${this.pageId}/feed`;
+-    const payload = {
+-      message: text,
+-      access_token: this.pageAccessToken
+-    };
++    const hasPhoto = Boolean(mediaUrl) && /^https:\/\//i.test(mediaUrl) && !/localhost|127\.0\.0\.1/i.test(mediaUrl);
++    const endpoint = `https://graph.facebook.com/${this.apiVersion}/${this.pageId}/${hasPhoto ? 'photos' : 'feed'}`;
++    const payload = hasPhoto
++      ? { caption: text, url: mediaUrl, access_token: this.pageAccessToken }
++      : { message: text, access_token: this.pageAccessToken };
+ 
+-    if (linkUrl) {
++    if (linkUrl && !hasPhoto) {
+       payload.link = linkUrl;
+     }
+ 
+@@ -126,7 +126,7 @@ class FacebookPublisher extends SocialPublisher {
+         throw new Error(`FACEBOOK_API_ERROR: ${errorMsg}`);
+       }
+ 
+-      const postId = data.id;
++      const postId = data.post_id || data.id;
+       const postUrl = `https://www.facebook.com/${postId}`;
+       const publishedAt = new Date().toISOString();
+ 
+diff --git a/src/agents/agent1Social/platforms/instagramAdapter.js b/src/agents/agent1Social/platforms/instagramAdapter.js
+index 3b401d3..ab4208c 100644
+--- a/src/agents/agent1Social/platforms/instagramAdapter.js
++++ b/src/agents/agent1Social/platforms/instagramAdapter.js
+@@ -12,7 +12,7 @@ const { recordAuditEvent } = require('../../../database/auditLog');
+ class InstagramAdapter extends SocialPublisher {
+   constructor(options = {}) {
+     super();
+-    this.igUserId = options.igUserId || process.env.INSTAGRAM_BUSINESS_ACCOUNT_ID || 'antares_ig_business';
++    this.igUserId = options.igUserId || process.env.INSTAGRAM_BUSINESS_ACCOUNT_ID || '';
+     this.instagramToken = options.instagramToken || process.env.INSTAGRAM_ACCESS_TOKEN || '';
+     this.accessToken = options.accessToken || this.instagramToken || process.env.FACEBOOK_PAGE_ACCESS_TOKEN || '';
+     this.apiVersion = options.apiVersion || 'v21.0';
+@@ -60,7 +60,7 @@ class InstagramAdapter extends SocialPublisher {
+       return { ...this.publishedHistory.get(contentId), duplicatePrevented: true };
+     }
+ 
+-    if (!this.accessToken || config.env === 'test') {
++    if (!this.accessToken || !this.igUserId || config.env === 'test') {
+       const simulatedMediaId = `ig_media_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+       const result = {
+         success: true,
+@@ -90,54 +90,65 @@ class InstagramAdapter extends SocialPublisher {
+       throw new Error('INSTAGRAM_MEDIA_REQUIRED: Instagram requires a public image URL (JPEG/PNG) to publish a post.');
+     }
+ 
++    if (!/^https:\/\//i.test(mediaUrl) || /localhost|127\.0\.0\.1/i.test(mediaUrl)) {
++      throw new Error(`INSTAGRAM_MEDIA_URL_NOT_PUBLIC: "${mediaUrl}" is not a public https URL. Set APP_BASE_URL to your deployed domain.`);
++    }
++
+     const graphBase = this._getGraphBaseUrl();
+-    try {
+-      const createContainerEndpoint = `${graphBase}/${this.apiVersion}/${this.igUserId}/media`;
+-      const containerRes = await fetch(createContainerEndpoint, {
+-        method: 'POST',
+-        headers: { 'Content-Type': 'application/json' },
+-        body: JSON.stringify({
+-          caption: text,
+-          image_url: mediaUrl,
+-          access_token: this.accessToken
+-        }),
+-        signal: AbortSignal.timeout(15000)
+-      });
++    const call = async (path, params, method = 'POST') => {
++      const url = `${graphBase}/${this.apiVersion}/${path}`;
++      const body = new URLSearchParams({ ...params, access_token: this.accessToken });
++      const res = method === 'GET'
++        ? await fetch(`${url}?${body.toString()}`, { signal: AbortSignal.timeout(20000) })
++        : await fetch(url, { method, body, signal: AbortSignal.timeout(20000) });
++      const data = await res.json();
++      if (!res.ok || data.error) {
++        throw new Error(`INSTAGRAM_API_ERROR: ${data.error?.message || `HTTP ${res.status}`} (code ${data.error?.code ?? 'n/a'})`);
++      }
++      return data;
++    };
+ 
+-      const containerData = await containerRes.json();
+-      if (!containerRes.ok || containerData.error) {
+-        throw new Error(containerData.error?.message || 'Container creation failed');
++    try {
++      // Step 1: create container
++      const container = await call(`${this.igUserId}/media`, { caption: text, image_url: mediaUrl });
++      const creationId = container.id;
++
++      // Step 1b: wait until Instagram has fetched/processed the image (publishing too early fails)
++      for (let i = 0; i < 10; i++) {
++        const st = await call(creationId, { fields: 'status_code' }, 'GET');
++        if (st.status_code === 'FINISHED') break;
++        if (st.status_code === 'ERROR' || st.status_code === 'EXPIRED') {
++          throw new Error(`INSTAGRAM_CONTAINER_${st.status_code}: Instagram could not fetch or process ${mediaUrl}. Use a public JPEG.`);
++        }
++        await new Promise(r => setTimeout(r, 3000));
+       }
+ 
+-      const creationId = containerData.id;
+-
+-      // Publish the container
+-      const publishEndpoint = `${graphBase}/${this.apiVersion}/${this.igUserId}/media_publish`;
+-      const publishRes = await fetch(publishEndpoint, {
+-        method: 'POST',
+-        headers: { 'Content-Type': 'application/json' },
+-        body: JSON.stringify({
+-          creation_id: creationId,
+-          access_token: this.accessToken
+-        }),
+-        signal: AbortSignal.timeout(15000)
+-      });
++      // Step 2: publish
++      const published = await call(`${this.igUserId}/media_publish`, { creation_id: creationId });
+ 
+-      const publishData = await publishRes.json();
+-      if (!publishRes.ok || publishData.error) {
+-        throw new Error(publishData.error?.message || 'Publishing failed');
+-      }
++      // Real permalink (media id is not a valid URL path)
++      let postUrl = null;
++      try {
++        const info = await call(published.id, { fields: 'permalink' }, 'GET');
++        postUrl = info.permalink || null;
++      } catch (_) { /* permalink is cosmetic */ }
+ 
+       const result = {
+         success: true,
+-        postId: publishData.id,
+-        postUrl: `https://www.instagram.com/p/${publishData.id}`,
++        postId: published.id,
++        postUrl,
+         publishedAt: new Date().toISOString(),
+         simulated: false,
+         platform: 'instagram'
+       };
+ 
+       if (contentId) this.publishedHistory.set(contentId, result);
++      await recordAuditEvent({
++        agent: 'agent_1_social',
++        action: 'INSTAGRAM_POST_PUBLISHED',
++        platform: 'instagram',
++        output: { postId: published.id, postUrl, contentId }
++      });
+       return result;
+     } catch (err) {
+       logger.error('INSTAGRAM_PUBLISH_FAILED', { error: err.message, contentId });
+diff --git a/src/agents/agent1Social/publishingEngine.js b/src/agents/agent1Social/publishingEngine.js
+index 79e799f..5aa4ac8 100644
+--- a/src/agents/agent1Social/publishingEngine.js
++++ b/src/agents/agent1Social/publishingEngine.js
+@@ -15,6 +15,7 @@ const { proofRegistry } = require('../../memory/proofRegistry');
+ const { recordAuditEvent } = require('../../database/auditLog');
+ const { logger } = require('../../utils/logger');
+ const { AUTONOMY_LEVELS } = require('../../config/constants');
++const { config } = require('../../config');
+ 
+ class PublishingEngine {
+   constructor() {
+@@ -74,6 +75,12 @@ class PublishingEngine {
+       return { published: false, reason: 'NO_APPROVED_CONTENT' };
+     }
+ 
++    // 3b. Instagram cannot publish text-only: fall back to the default public brand image
++    if (normPlatform === 'instagram' && !item.mediaUrl) {
++      const base = String(config.appBaseUrl || '').replace(/\/+$/, '');
++      item.mediaUrl = `${base}/public/assets/antares-post-default.png`;
++    }
++
+     // 4. Autonomy Check: In Level 0, post must be explicitly marked 'approved' by Victor
+     if (item.status !== 'approved') {
+       logger.warn('PUBLISH_ABORTED_ITEM_NOT_APPROVED', { contentId: item.contentId, status: item.status });
+@@ -102,6 +109,15 @@ class PublishingEngine {
+         mediaUrl: item.mediaUrl || undefined
+       });
+ 
++      // 7b. A simulated send is NOT a post. Never mark it published outside tests.
++      if (publishResult.simulated && !(config.allowSimulatedPublish || process.env.NODE_ENV === 'test' || process.env.ALLOW_SIMULATED_PUBLISH === 'true')) {
++        logger.error('PUBLISH_SIMULATED_NO_LIVE_TOKEN', { contentId: item.contentId, platform: normPlatform });
++        return {
++          published: false,
++          reason: `NO_LIVE_CREDENTIALS_FOR_${normPlatform.toUpperCase()}: token/ID missing, nothing was posted`
++        };
++      }
++
+       // 8. Mark Content as Published in content_library
+       await contentLibrary.markPublished(item.contentId, {
+         postId: publishResult.postId,
+@@ -147,6 +163,34 @@ class PublishingEngine {
+   }
+ }
+ 
++/**
++ * Publishes every approved item that is due (scheduledFor empty or in the past).
++ * This is what was missing: approving a draft only flipped its status, nothing ever sent it.
++ */
++PublishingEngine.prototype.publishDueApprovedPosts = async function publishDueApprovedPosts({ maxPerRun = 2 } = {}) {
++  const { getDatabase } = require('../../database/connection');
++  const approved = await (await getDatabase().collection('content_library').find({ status: 'approved' })).toArray();
++  const now = Date.now();
++  const due = approved
++    .filter(i => !i.scheduledFor || new Date(i.scheduledFor).getTime() <= now)
++    .sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt))
++    .slice(0, maxPerRun);
++
++  const results = [];
++  for (const item of due) {
++    const res = await this.publishNextApprovedPost(item.platform, item.contentId);
++    results.push({ contentId: item.contentId, platform: item.platform, published: res.published, reason: res.reason || null });
++    if (!res.published) {
++      await getDatabase().collection('content_library').updateOne(
++        { contentId: item.contentId },
++        { $set: { lastPublishError: res.reason || 'UNKNOWN', lastPublishAttemptAt: new Date().toISOString() } }
++      );
++    }
++  }
++  if (results.length) logger.info('PUBLISH_SWEEP_DONE', { results });
++  return results;
++};
++
+ const publishingEngine = new PublishingEngine();
+ 
+ module.exports = {
+diff --git a/src/config/index.js b/src/config/index.js
+index e4f5da4..0eec667 100644
+--- a/src/config/index.js
++++ b/src/config/index.js
+@@ -27,8 +27,12 @@ const config = {
+   env: process.env.NODE_ENV || 'development',
+   port: parseNumber(process.env.PORT, 3000),
+   appBaseUrl: process.env.APP_BASE_URL ||
++    (process.env.RENDER_EXTERNAL_URL ? process.env.RENDER_EXTERNAL_URL : '') ||
+     (process.env.RAILWAY_PUBLIC_DOMAIN ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}` : 'http://localhost:3000'),
+ 
++  // If false (default outside tests), a post with no live token is NOT marked published.
++  allowSimulatedPublish: process.env.NODE_ENV === 'test' || parseBoolean(process.env.ALLOW_SIMULATED_PUBLISH, false),
++
+   // OPERATOR SETTINGS
+   operator: {
+     name: process.env.OPERATOR_NAME || 'Victor',
+diff --git a/src/database/jobQueue.js b/src/database/jobQueue.js
+index d95b332..17a8760 100644
+--- a/src/database/jobQueue.js
++++ b/src/database/jobQueue.js
+@@ -15,6 +15,7 @@ class JobQueue {
+     this.timer = null;
+     this.handlers = new Map();
+     this.isRunning = false;
++    this.isProcessing = false;
+   }
+ 
+   /**
+@@ -49,11 +50,52 @@ class JobQueue {
+     return result.insertedId;
+   }
+ 
++  /**
++   * Enqueue only if no pending/processing job of this type exists (prevents duplicate
++   * standing jobs piling up on every restart).
++   */
++  async enqueueUnique(jobType, payload, options = {}) {
++    const col = getDatabase().collection(JOBS_COLLECTION);
++    const pending = await (await col.find({ jobType, status: 'pending' })).toArray();
++    if (pending.length > 0) return null;
++    const processing = await (await col.find({ jobType, status: 'processing' })).toArray();
++    const live = processing.filter(j => !j.lockedUntil || new Date(j.lockedUntil) > new Date());
++    if (live.length > 0) return null;
++    return this.enqueue(jobType, payload, options);
++  }
++
++  /**
++   * Jobs stuck in 'processing' after a crash/restart never ran to completion: release them.
++   */
++  async recoverStaleJobs() {
++    const col = getDatabase().collection(JOBS_COLLECTION);
++    const stuck = await (await col.find({ status: 'processing' })).toArray();
++    const now = Date.now();
++    let recovered = 0;
++    for (const job of stuck) {
++      if (!job.lockedUntil || new Date(job.lockedUntil).getTime() < now) {
++        await col.updateOne({ _id: job._id }, { $set: { status: 'pending', lockedUntil: null } });
++        recovered++;
++      }
++    }
++    if (recovered > 0) logger.warn('JOB_QUEUE_STALE_JOBS_RECOVERED', { recovered });
++    return recovered;
++  }
++
+   /**
+    * Process pending eligible jobs
+    */
+   async processNext() {
+-    if (!this.isRunning) return;
++    if (!this.isRunning || this.isProcessing) return;
++    this.isProcessing = true;
++    try {
++      await this._processNextInner();
++    } finally {
++      this.isProcessing = false;
++    }
++  }
++
++  async _processNextInner() {
+     const db = getDatabase();
+     const col = db.collection(JOBS_COLLECTION);
+     const nowIso = new Date().toISOString();
+@@ -71,11 +113,12 @@ class JobQueue {
+           continue;
+         }
+ 
+-        // Lock job
+-        await col.updateOne(
+-          { _id: job._id },
+-          { $set: { status: 'processing', lockedUntil: new Date(Date.now() + 60000).toISOString() } }
++        // Lock job (claim only if still pending)
++        const claim = await col.updateOne(
++          { _id: job._id, status: 'pending' },
++          { $set: { status: 'processing', lockedUntil: new Date(Date.now() + 5 * 60000).toISOString() } }
+         );
++        if (!claim.matchedCount) continue;
+ 
+         try {
+           await handler(job.payload, job);
+@@ -111,6 +154,7 @@ class JobQueue {
+   start() {
+     if (this.isRunning) return;
+     this.isRunning = true;
++    this.recoverStaleJobs().catch(err => logger.error('JOB_RECOVERY_FAILED', { error: err.message }));
+     this.timer = setInterval(() => this.processNext(), this.pollIntervalMs);
+     logger.info('JOB_QUEUE_STARTED', { pollIntervalMs: this.pollIntervalMs });
+   }
+diff --git a/src/index.js b/src/index.js
+index e5657f2..f91eca5 100644
+--- a/src/index.js
++++ b/src/index.js
+@@ -77,6 +77,15 @@ async function bootstrap() {
+       await jobQueue.enqueue('AUTO_BRAINSTORM_AND_PUBLISH', {}, { runAt: new Date(Date.now() + 24 * 3600 * 1000) });
+     });
+ 
++    jobQueue.registerHandler('PUBLISH_APPROVED_POSTS', async () => {
++      try {
++        await publishingEngine.publishDueApprovedPosts({ maxPerRun: 2 });
++      } catch (err) {
++        logger.error('PUBLISH_SWEEP_FAILED', { error: err.message });
++      }
++      await jobQueue.enqueue('PUBLISH_APPROVED_POSTS', {}, { runAt: new Date(Date.now() + 5 * 60 * 1000) });
++    });
++
+     jobQueue.registerHandler('CHECK_EVENTFUL_DAYS', async () => {
+       await designStudio.runEventfulDayCheck({ date: new Date(), platform: 'instagram' });
+       const nextCheck = new Date(Date.now() + 24 * 3600 * 1000);
+@@ -110,14 +119,15 @@ async function bootstrap() {
+     }
+ 
+     const nextDigest = dailyDigest.calculateNext8AmLagos();
+-    await jobQueue.enqueue('DAILY_DIGEST_TRIGGER', {}, { runAt: nextDigest });
++    await jobQueue.enqueueUnique('DAILY_DIGEST_TRIGGER', {}, { runAt: nextDigest });
+     const nextBackup = new Date(Date.now() + 24 * 3600 * 1000);
+-    await jobQueue.enqueue('DAILY_DATABASE_BACKUP', {}, { runAt: nextBackup });
+-    await jobQueue.enqueue('PROACTIVE_CONTENT_IDEATION', {}, { runAt: new Date(Date.now() + 6 * 3600 * 1000) });
+-    await jobQueue.enqueue('CHECK_EVENTFUL_DAYS', {}, { runAt: new Date(Date.now() + 60 * 1000) });
+-    await jobQueue.enqueue('AUTO_MOTION_VIDEO_CREATION', { topicIndex: 1 }, { runAt: new Date(Date.now() + 24 * 3600 * 1000) });
++    await jobQueue.enqueueUnique('DAILY_DATABASE_BACKUP', {}, { runAt: nextBackup });
++    await jobQueue.enqueueUnique('PROACTIVE_CONTENT_IDEATION', {}, { runAt: new Date(Date.now() + 6 * 3600 * 1000) });
++    await jobQueue.enqueueUnique('CHECK_EVENTFUL_DAYS', {}, { runAt: new Date(Date.now() + 60 * 1000) });
++    await jobQueue.enqueueUnique('AUTO_MOTION_VIDEO_CREATION', { topicIndex: 1 }, { runAt: new Date(Date.now() + 24 * 3600 * 1000) });
++    await jobQueue.enqueueUnique('PUBLISH_APPROVED_POSTS', {}, { runAt: new Date(Date.now() + 30 * 1000) });
+     if (config.env !== 'test') {
+-      await jobQueue.enqueue('AUTO_BRAINSTORM_AND_PUBLISH', {}, { runAt: new Date(Date.now() + 15 * 1000) });
++      await jobQueue.enqueueUnique('AUTO_BRAINSTORM_AND_PUBLISH', {}, { runAt: new Date(Date.now() + 15 * 1000) });
+     }
+ 
+     // 5. Start HTTP Server
+diff --git a/tests/publishing.test.js b/tests/publishing.test.js
+index fd47408..04706d3 100644
+--- a/tests/publishing.test.js
++++ b/tests/publishing.test.js
+@@ -154,3 +154,21 @@ describe('Step 4: Agent 1 Publishing Engine (First Platform: Facebook / Meta Gra
+     });
+   });
+ });
++
++// --- Regression: approved drafts must actually get published by the sweep ---
++const { test: sweepTest } = require('node:test');
++const assertSweep = require('node:assert/strict');
++sweepTest('publishDueApprovedPosts publishes approved, due items and skips future ones', async () => {
++  const { resetInMemoryDatabase } = require('../src/database/connection');
++  const { contentLibrary } = require('../src/memory/contentLibrary');
++  const { publishingEngine } = require('../src/agents/agent1Social/publishingEngine');
++  resetInMemoryDatabase();
++  const due = await contentLibrary.addDraft({ platform: 'facebook', bodyText: 'Due post body', scheduledFor: new Date(Date.now() - 1000).toISOString() });
++  const future = await contentLibrary.addDraft({ platform: 'facebook', bodyText: 'Future post body', scheduledFor: new Date(Date.now() + 3600e3).toISOString() });
++  await contentLibrary.approveDraft(due.contentId);
++  await contentLibrary.approveDraft(future.contentId);
++  const results = await publishingEngine.publishDueApprovedPosts({ maxPerRun: 5 });
++  assertSweep.equal(results.length, 1);
++  assertSweep.equal(results[0].contentId, due.contentId);
++  assertSweep.equal(results[0].published, true);
++});

@@ -13,6 +13,7 @@ const { contentLibrary } = require('../../memory/contentLibrary');
 const { validateOutboundText } = require('../../security/validator');
 const { recordAuditEvent } = require('../../database/auditLog');
 const { logger } = require('../../utils/logger');
+const { svgToPngBase64 } = require('./rasterizer');
 
 const DESIGNS_COLLECTION = 'generated_designs';
 
@@ -301,8 +302,9 @@ class DesignStudio {
     const publicSvgUrl = `${baseUrl}/public/designs/${designId}.svg`;
     const publicPngUrl = `${baseUrl}/public/media/${designId}.png`;
     const defaultFallbackPngUrl = `${baseUrl}/public/assets/antares-post-default.png`;
+    const pngBase64 = await svgToPngBase64(svgContent);
 
-    // Hand off to Social Media Manager's content_library with its own public PNG link
+    // Hand off to Social Media Manager's content_library
     const draft = await contentLibrary.addDraft({
       platform,
       topic: `Design: ${eventName || safeHeadline}`,
@@ -310,7 +312,7 @@ class DesignStudio {
       bodyText: safeCaption,
       callToAction: 'DM Victor for system specs.',
       mediaAssetPath: filePath,
-      mediaUrl: publicPngUrl,
+      mediaUrl: pngBase64 ? publicPngUrl : defaultFallbackPngUrl,
       designId
     });
 
@@ -323,7 +325,7 @@ class DesignStudio {
       caption: safeCaption,
       platform,
       svgContent,
-      pngBase64: null,
+      pngBase64,
       publicSvgUrl,
       publicPngUrl,
       contentId: draft.contentId,
@@ -415,7 +417,27 @@ class DesignStudio {
       { $set: { pngBase64: cleanB64, updatedAt: new Date().toISOString() } }
     );
     const baseUrl = String(config.appBaseUrl || '').replace(/\/+$/, '');
-    return { designId, publicPngUrl: `${baseUrl}/public/media/${designId}.png` };
+    const publicPngUrl = `${baseUrl}/public/media/${designId}.png`;
+    await db.collection('content_library').updateOne({ designId }, { $set: { mediaUrl: publicPngUrl } });
+    return { designId, publicPngUrl };
+  }
+
+  /**
+   * Renders a branded poster for an EXISTING draft (used for motion-video posts) and attaches it.
+   */
+  async attachPosterToDraft({ contentId, badge, headline, subheadline, themeName = 'antares_brand' }) {
+    const svg = this.renderSvgPoster({ badge, headline, subheadline, themeName });
+    const pngBase64 = await svgToPngBase64(svg);
+    if (!pngBase64) return null;
+    const designId = `design_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+    const baseUrl = String(config.appBaseUrl || '').replace(/\/+$/, '');
+    const publicPngUrl = `${baseUrl}/public/media/${designId}.png`;
+    await getDatabase().collection(DESIGNS_COLLECTION).insertOne({
+      designId, eventName: badge, headline, subheadline, caption: '', platform: 'instagram',
+      svgContent: svg, pngBase64, publicSvgUrl: null, publicPngUrl, contentId, createdAt: new Date().toISOString()
+    });
+    await getDatabase().collection('content_library').updateOne({ contentId }, { $set: { mediaUrl: publicPngUrl, designId } });
+    return publicPngUrl;
   }
 
   /**

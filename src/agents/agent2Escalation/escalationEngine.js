@@ -14,6 +14,17 @@ const { config } = require('../../config');
 const { URGENCY_LEVELS, ESCALATION_STATUS } = require('../../config/constants');
 const { logger } = require('../../utils/logger');
 
+const { ObjectId } = require('mongodb');
+
+// Escalation _id is stored as an ObjectId but handed out as a string; match both forms.
+function idFilter(id) {
+  const s = String(id);
+  const ors = [{ _id: s }];
+  if (ObjectId.isValid(s) && /^[a-f0-9]{24}$/i.test(s)) ors.push({ _id: new ObjectId(s) });
+  return { $or: ors };
+}
+
+
 const ESCALATIONS_COLLECTION = 'escalations';
 
 class EscalationEngine {
@@ -152,7 +163,7 @@ class EscalationEngine {
     const { escalationId, attempt = 1 } = payload;
     const db = getDatabase();
     const col = db.collection(ESCALATIONS_COLLECTION);
-    const escalation = await col.findOne({ _id: escalationId });
+    const escalation = await col.findOne(idFilter(escalationId));
 
     if (!escalation) return;
 
@@ -181,7 +192,7 @@ class EscalationEngine {
     });
 
     await col.updateOne(
-      { _id: escalationId },
+      idFilter(escalationId),
       {
         $set: {
           callAttempts: attempt,
@@ -208,7 +219,7 @@ class EscalationEngine {
     const col = db.collection(ESCALATIONS_COLLECTION);
 
     const result = await col.updateOne(
-      { _id: escalationId },
+      idFilter(escalationId),
       {
         $set: {
           status: ESCALATION_STATUS.ACKNOWLEDGED,
@@ -235,11 +246,11 @@ class EscalationEngine {
   async resolve(escalationId, resolutionOutcome = 'Resolved by operator') {
     const db = getDatabase();
     const col = db.collection(ESCALATIONS_COLLECTION);
-    const existing = await col.findOne({ _id: escalationId });
+    const existing = await col.findOne(idFilter(escalationId));
     if (!existing) return false;
 
     const result = await col.updateOne(
-      { _id: escalationId },
+      idFilter(escalationId),
       {
         $set: {
           status: ESCALATION_STATUS.RESOLVED,
@@ -295,7 +306,7 @@ class EscalationEngine {
   async getEscalation(escalationId) {
     const db = getDatabase();
     const col = db.collection(ESCALATIONS_COLLECTION);
-    return await col.findOne({ _id: escalationId });
+    return await col.findOne(idFilter(escalationId));
   }
 }
 

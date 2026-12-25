@@ -78,14 +78,6 @@ class PublishingEngine {
     // 3b. Instagram cannot publish text-only: fall back to the default public brand image
     if (normPlatform === 'instagram' && !item.mediaUrl) {
       const base = String(config.appBaseUrl || '').replace(/\/+$/, '');
-      // Warn if APP_BASE_URL not set to a public domain
-      if (!base || /^https?:\/\/(localhost|127\.0\.0\.1)/.test(base)) {
-        logger.warn('INSTAGRAM_MEDIA_URL_LOCALHOST', {
-          contentId: item.contentId,
-          appBaseUrl: config.appBaseUrl,
-          message: 'Set APP_BASE_URL to a public domain (e.g., https://your-app.com) for Instagram posts to work. Localhost cannot serve public media.'
-        });
-      }
       item.mediaUrl = `${base}/public/assets/antares-post-default.png`;
     }
 
@@ -173,23 +165,14 @@ class PublishingEngine {
 
 /**
  * Publishes every approved item that is due (scheduledFor empty or in the past).
- * Skips items that have failed multiple times in the past hour to prevent stalling.
+ * This is what was missing: approving a draft only flipped its status, nothing ever sent it.
  */
 PublishingEngine.prototype.publishDueApprovedPosts = async function publishDueApprovedPosts({ maxPerRun = 2 } = {}) {
   const { getDatabase } = require('../../database/connection');
   const approved = await (await getDatabase().collection('content_library').find({ status: 'approved' })).toArray();
   const now = Date.now();
-  const oneHourAgo = new Date(now - 60 * 60 * 1000).toISOString();
-
   const due = approved
-    .filter(i => {
-      // Skip if due time not reached
-      if (i.scheduledFor && new Date(i.scheduledFor).getTime() > now) return false;
-      // Skip if failed 3+ times in the past hour (allow retry later)
-      const recentAttempts = (i.publishAttempts || [])
-        .filter(att => att.timestamp >= oneHourAgo && !att.success).length;
-      return recentAttempts < 3;
-    })
+    .filter(i => !i.scheduledFor || new Date(i.scheduledFor).getTime() <= now)
     .sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt))
     .slice(0, maxPerRun);
 
@@ -197,25 +180,12 @@ PublishingEngine.prototype.publishDueApprovedPosts = async function publishDueAp
   for (const item of due) {
     const res = await this.publishNextApprovedPost(item.platform, item.contentId);
     results.push({ contentId: item.contentId, platform: item.platform, published: res.published, reason: res.reason || null });
-
-    // Record attempt for retry logic
-    const attempt = {
-      timestamp: new Date().toISOString(),
-      success: res.published,
-      reason: res.reason || null
-    };
-    await getDatabase().collection('content_library').updateOne(
-      { contentId: item.contentId },
-      {
-        $push: {
-          publishAttempts: { $each: [attempt], $slice: -10 } // Keep last 10 attempts
-        },
-        $set: {
-          lastPublishError: res.published ? null : (res.reason || 'UNKNOWN'),
-          lastPublishAttemptAt: new Date().toISOString()
-        }
-      }
-    );
+    if (!res.published) {
+      await getDatabase().collection('content_library').updateOne(
+        { contentId: item.contentId },
+        { $set: { lastPublishError: res.reason || 'UNKNOWN', lastPublishAttemptAt: new Date().toISOString() } }
+      );
+    }
   }
   if (results.length) logger.info('PUBLISH_SWEEP_DONE', { results });
   return results;

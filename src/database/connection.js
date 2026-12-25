@@ -50,7 +50,9 @@ class InMemoryCollection {
   async find(query = {}) {
     let docs = this.documents;
     for (const [k, v] of Object.entries(query)) {
-      if (v !== null && typeof v === 'object' && !Array.isArray(v)) {
+      if (k === '$or' && Array.isArray(v)) {
+        docs = docs.filter(d => v.some(sub => Object.entries(sub).every(([sk, sv]) => String(d[sk]) === String(sv))));
+      } else if (v !== null && typeof v === 'object' && !Array.isArray(v)) {
         if (v.$ne !== undefined) {
           docs = docs.filter(d => d[k] !== v.$ne);
         } else if (v.$lte !== undefined) {

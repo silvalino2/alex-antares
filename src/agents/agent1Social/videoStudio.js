@@ -105,6 +105,18 @@ class VideoStudio {
       callToAction: 'DM Victor for demo.'
     });
 
+    try {
+      const { designStudio } = require('./designStudio');
+      await designStudio.attachPosterToDraft({
+        contentId: draft.contentId,
+        badge: 'ANTARES',
+        headline: script.beat1,
+        subheadline: `${script.beat2}  ${script.beat3}`
+      });
+    } catch (err) {
+      logger.warn('VIDEO_POSTER_FAILED', { error: err.message });
+    }
+
     const videoDoc = {
       videoId,
       topic: cleanTopic,
